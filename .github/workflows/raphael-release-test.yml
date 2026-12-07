@@ -56,19 +56,6 @@ jobs:
           fi
           chmod +x ./gradlew
 
-      - name: Generate temporary CI signing key
-        run: |
-          keytool -genkeypair -noprompt \
-            -keystore "$RUNNER_TEMP/raphael-test-upload.jks" \
-            -storepass "$TEMP_STORE_PASSWORD" \
-            -alias upload \
-            -keypass "$TEMP_KEY_PASSWORD" \
-            -keyalg RSA -keysize 2048 -validity 10000 \
-            -dname "CN=Raphael CI Test,O=Raphael,C=IN"
-        env:
-          TEMP_STORE_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-          TEMP_KEY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Restore optional Firebase configuration
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
@@ -77,12 +64,22 @@ jobs:
             echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
           fi
 
-      - name: Build signed Release APK with temporary test key
-        env:
-          KEYSTORE_PATH: ${{ runner.temp }}/raphael-test-upload.jks
-          STORE_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-          KEY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
-        run: ./gradlew :app:assembleRelease --stacktrace
+      - name: Generate temporary key and build signed Release APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          export KEYSTORE_PATH="$RUNNER_TEMP/raphael-test-upload.jks"
+          export STORE_PASSWORD="$(openssl rand -hex 24)"
+          export KEY_PASSWORD="$(openssl rand -hex 24)"
+          trap 'rm -f "$KEYSTORE_PATH"' EXIT
+          keytool -genkeypair -noprompt \
+            -keystore "$KEYSTORE_PATH" \
+            -storepass "$STORE_PASSWORD" \
+            -alias upload \
+            -keypass "$KEY_PASSWORD" \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Raphael CI Test,O=Raphael,C=IN"
+          ./gradlew :app:assembleRelease --stacktrace
 
       - name: Verify signed Release APK
         run: |
@@ -99,7 +96,3 @@ jobs:
           path: app/build/outputs/apk/release/app-release.apk
           retention-days: 14
           if-no-files-found: error
-
-      - name: Remove temporary signing key
-        if: always()
-        run: rm -f "$RUNNER_TEMP/raphael-test-upload.jks"
