@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">RAPHAEL</string>
+    <string name="app_full_name">Responsive Artificial Personal Hybrid Assistant &amp; Electronic Lifeform</string>
+    <string name="notification_listener_label">RAPHAEL Notification Assistant</string>
+</resources>

@@ -1,0 +1,6 @@
+{
+  "name": "RAPHAEL",
+  "description": "RAPHAEL — Responsive Artificial Personal Hybrid Assistant & Electronic Lifeform with 3D golden hologram, streaming AI chat, voice assistant, AI agents, plugins, tasks, automations, and memory.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

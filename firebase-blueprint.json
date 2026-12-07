@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile and language preferences for RAPHAEL.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID" },
+        "displayName": { "type": "string", "description": "Display name" },
+        "email": { "type": "string", "description": "Account email" },
+        "preferredLanguage": { "type": "string", "enum": ["English", "Hindi", "Marathi", "Roman Hinglish"] },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp" }
+      },
+      "required": ["userId", "displayName", "preferredLanguage", "createdAt", "updatedAt"]
+    },
+    "Conversation": {
+      "title": "Conversation",
+      "description": "A RAPHAEL chat session.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "lastMessagePreview": { "type": "string" },
+        "providerUsed": { "type": "string" },
+        "archived": { "type": "boolean" },
+        "messageCount": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "lastMessagePreview", "providerUsed", "archived", "messageCount", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "A single message inside a RAPHAEL conversation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "conversationId": { "type": "string" },
+        "role": { "type": "string", "enum": ["user", "model", "system"] },
+        "content": { "type": "string" },
+        "attachmentLabel": { "type": "string" },
+        "attachmentType": { "type": "string", "enum": ["image", "document", "none"] },
+        "providerName": { "type": "string" },
+        "modelName": { "type": "string" },
+        "failed": { "type": "boolean" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "conversationId", "role", "content", "providerName", "modelName", "failed", "createdAt"]
+    },
+    "TaskItem": {
+      "title": "TaskItem",
+      "description": "User task or reminder.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "notes": { "type": "string" },
+        "priority": { "type": "string", "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"] },
+        "dueAtMillis": { "type": "integer" },
+        "reminderEnabled": { "type": "boolean" },
+        "completed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "notes", "priority", "dueAtMillis", "reminderEnabled", "completed", "createdAt", "updatedAt"]
+    },
+    "AutomationRule": {
+      "title": "AutomationRule",
+      "description": "User-configured trigger-action automation.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "name": { "type": "string" },
+        "triggerType": { "type": "string", "enum": ["TIME", "VOICE_PHRASE", "TASK_DUE", "MANUAL"] },
+        "triggerValue": { "type": "string" },
+        "actionType": { "type": "string", "enum": ["AI_BRIEFING", "CREATE_TASK", "OPEN_APP", "ANNOUNCE_TTS"] },
+        "actionPayload": { "type": "string" },
+        "enabled": { "type": "boolean" },
+        "requiresConfirmation": { "type": "boolean" },
+        "lastRunStatus": { "type": "string", "enum": ["IDLE", "SUCCESS", "FAILED"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "name", "triggerType", "triggerValue", "actionType", "actionPayload", "enabled", "requiresConfirmation", "lastRunStatus", "createdAt", "updatedAt"]
+    },
+    "MemoryItem": {
+      "title": "MemoryItem",
+      "description": "Explicitly stored user memory or preference.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["PREFERENCE", "CONTEXT", "FACT", "WORKFLOW"] },
+        "content": { "type": "string" },
+        "source": { "type": "string" },
+        "pinned": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "content", "source", "pinned", "createdAt", "updatedAt"]
+    },
+    "CustomPrompt": {
+      "title": "CustomPrompt",
+      "description": "Custom system prompt template in the Prompt Center.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "promptText": { "type": "string" },
+        "category": { "type": "string" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "promptText", "category", "active", "createdAt", "updatedAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Execution and error audit entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "category": { "type": "string", "enum": ["AI_REQUEST", "AGENT", "PLUGIN", "AUTOMATION", "ANDROID_ACTION", "ERROR"] },
+        "title": { "type": "string" },
+        "detail": { "type": "string" },
+        "status": { "type": "string", "enum": ["SUCCESS", "FAILED", "PENDING"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "category", "title", "detail", "status", "createdAt"]
+    },
+    "BackgroundJob": {
+      "title": "BackgroundJob",
+      "description": "Tracked background execution job.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "title": { "type": "string" },
+        "jobType": { "type": "string" },
+        "status": { "type": "string", "enum": ["QUEUED", "PROCESSING", "COMPLETED", "FAILED"] },
+        "progress": { "type": "integer" },
+        "resultSummary": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "title", "jobType", "status", "progress", "resultSummary", "createdAt", "updatedAt"]
+    },
+    "AgentRun": {
+      "title": "AgentRun",
+      "description": "Specialized AI agent execution record.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "agentType": { "type": "string", "enum": ["GENERAL", "RESEARCH", "CODING", "FILE", "TASK", "ANDROID", "AUTOMATION", "API_INTEGRATION"] },
+        "taskInput": { "type": "string" },
+        "status": { "type": "string", "enum": ["RUNNING", "COMPLETED", "FAILED", "CANCELLED"] },
+        "output": { "type": "string" },
+        "errorMessage": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "agentType", "taskInput", "status", "output", "createdAt", "updatedAt"]
+    },
+    "PluginConnection": {
+      "title": "PluginConnection",
+      "description": "Plugin connector state and verified connection status.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "pluginKey": { "type": "string" },
+        "name": { "type": "string" },
+        "category": { "type": "string" },
+        "connected": { "type": "boolean" },
+        "statusMessage": { "type": "string" },
+        "permissionsSummary": { "type": "string" },
+        "lastTestedAtMillis": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "pluginKey", "name", "category", "connected", "statusMessage", "permissionsSummary", "lastTestedAtMillis", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile document"
+    },
+    "/users/{userId}/conversations/{conversationId}": {
+      "schema": { "$ref": "#/entities/Conversation" },
+      "description": "User chat conversations"
+    },
+    "/users/{userId}/conversations/{conversationId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Messages within a conversation"
+    },
+    "/users/{userId}/tasks/{taskId}": {
+      "schema": { "$ref": "#/entities/TaskItem" },
+      "description": "User tasks and reminders"
+    },
+    "/users/{userId}/automations/{automationId}": {
+      "schema": { "$ref": "#/entities/AutomationRule" },
+      "description": "User automations"
+    },
+    "/users/{userId}/memories/{memoryId}": {
+      "schema": { "$ref": "#/entities/MemoryItem" },
+      "description": "User memory items"
+    },
+    "/users/{userId}/custom_prompts/{promptId}": {
+      "schema": { "$ref": "#/entities/CustomPrompt" },
+      "description": "Custom system prompts"
+    },
+    "/users/{userId}/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Audit and activity logs"
+    },
+    "/users/{userId}/background_jobs/{jobId}": {
+      "schema": { "$ref": "#/entities/BackgroundJob" },
+      "description": "Background job records"
+    },
+    "/users/{userId}/agent_runs/{runId}": {
+      "schema": { "$ref": "#/entities/AgentRun" },
+      "description": "Agent execution history"
+    },
+    "/users/{userId}/plugins/{pluginId}": {
+      "schema": { "$ref": "#/entities/PluginConnection" },
+      "description": "Plugin connector state"
+    }
+  }
+}
