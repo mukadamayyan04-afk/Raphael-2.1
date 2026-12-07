@@ -98,10 +98,6 @@ fun attemptAutoSignIn(
         onAuthSuccess()
         return
     }
-    if (getFirebaseAuthOrNull(context) == null) {
-        onAuthError("Firebase is not configured in this build. Continue as Guest or install a Firebase-configured build.")
-        return
-    }
     val clientId = resolveWebClientId(context)
     if (clientId == null) {
         onUnauthenticated()
@@ -140,6 +136,10 @@ fun onGoogleSignInClicked(
     scope: CoroutineScope,
     onAuthCancelled: () -> Unit = {},
 ) {
+    if (getFirebaseAuthOrNull(context) == null) {
+        onAuthError("Firebase is not configured in this build. Continue as Guest or install a Firebase-configured build.")
+        return
+    }
     val clientId = resolveWebClientId(context)
     if (clientId == null) {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
