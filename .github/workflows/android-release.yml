@@ -65,13 +65,18 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Restore optional google-services.json from CI secret
+      - name: Require and validate Firebase configuration
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Missing GitHub Actions secret GOOGLE_SERVICES_JSON_BASE64. Refusing to build an APK with broken Firebase Auth/Firestore."
+            exit 1
           fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          jq -e '.project_info.project_id and any(.client[]?; .client_info.android_client_info.package_name == "com.aistudio.raphael.xkmqzp")' app/google-services.json > /dev/null
+          echo "Firebase config validated for com.aistudio.raphael.xkmqzp."
 
       - name: Run Android Unit & Robolectric Tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace
@@ -129,13 +134,18 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Restore optional google-services.json from CI secret
+      - name: Require and validate Firebase configuration
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Missing GitHub Actions secret GOOGLE_SERVICES_JSON_BASE64. Refusing to build an APK with broken Firebase Auth/Firestore."
+            exit 1
           fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          jq -e '.project_info.project_id and any(.client[]?; .client_info.android_client_info.package_name == "com.aistudio.raphael.xkmqzp")' app/google-services.json > /dev/null
+          echo "Firebase config validated for com.aistudio.raphael.xkmqzp."
 
       - name: Build Debug APK
         run: ./gradlew :app:assembleDebug --stacktrace
@@ -199,13 +209,18 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
 
-      - name: Restore optional google-services.json from CI secret
+      - name: Require and validate Firebase configuration
         env:
           GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
         run: |
-          if [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
-            echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          set -euo pipefail
+          if [ -z "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "::error::Missing GitHub Actions secret GOOGLE_SERVICES_JSON_BASE64. Refusing to build an APK with broken Firebase Auth/Firestore."
+            exit 1
           fi
+          printf '%s' "$GOOGLE_SERVICES_JSON_BASE64" | base64 --decode > app/google-services.json
+          jq -e '.project_info.project_id and any(.client[]?; .client_info.android_client_info.package_name == "com.aistudio.raphael.xkmqzp")' app/google-services.json > /dev/null
+          echo "Firebase config validated for com.aistudio.raphael.xkmqzp."
 
       - name: Decode Release Keystore & Build Signed Release APK
         env:
