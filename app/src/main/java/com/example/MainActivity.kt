@@ -246,6 +246,7 @@ private fun RaphaelAuthenticatedShell(
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.partialTranscript.collectAsStateWithLifecycle()
     val femaleVoices by viewModel.femaleVoices.collectAsStateWithLifecycle()
+    val allVoices by viewModel.allVoices.collectAsStateWithLifecycle()
     val providerTelemetry by viewModel.providerTelemetry.collectAsStateWithLifecycle()
     val apiHealthMetrics by viewModel.apiHealthMetrics.collectAsStateWithLifecycle()
     val apiCallLogs by viewModel.apiCallLogs.collectAsStateWithLifecycle()
@@ -254,6 +255,9 @@ private fun RaphaelAuthenticatedShell(
     val orchestrationPlan by viewModel.orchestrationPlan.collectAsStateWithLifecycle()
     val continuousState by viewModel.continuousState.collectAsStateWithLifecycle()
     val currentEmotion by viewModel.currentEmotionAnalysis.collectAsStateWithLifecycle()
+    val currentMood by viewModel.currentMood.collectAsStateWithLifecycle()
+    val lastThinkingResolution by viewModel.lastThinkingResolution.collectAsStateWithLifecycle()
+    val lastLanguageResolution by viewModel.lastLanguageResolution.collectAsStateWithLifecycle()
     val conversationsState by viewModel.conversationsState.collectAsStateWithLifecycle()
     val messagesState by viewModel.messagesState.collectAsStateWithLifecycle()
     val streamingText by viewModel.streamingText.collectAsStateWithLifecycle()
@@ -351,6 +355,7 @@ private fun RaphaelAuthenticatedShell(
                             navigateTo(RaphaelRoute.CHAT)
                         },
                         onSearchClick = { navigateTo(RaphaelRoute.SEARCH) },
+                        mood = currentMood,
                     )
                 }
             },
@@ -386,6 +391,9 @@ private fun RaphaelAuthenticatedShell(
                                 settings = settings,
                                 orchestrationPlan = orchestrationPlan,
                                 emotionAnalysis = currentEmotion,
+                                currentMood = currentMood,
+                                thinkingResolution = lastThinkingResolution,
+                                languageResolution = lastLanguageResolution,
                                 onSendMessage = { viewModel.sendMessage(it) },
                                 onStopStreaming = { viewModel.stopStreaming() },
                                 onRegenerate = { viewModel.regenerateLastResponse() },
@@ -475,6 +483,8 @@ private fun RaphaelAuthenticatedShell(
                             EmotionalPersonalityScreen(
                                 settings = settings,
                                 currentEmotion = currentEmotion,
+                                currentMood = currentMood,
+                                availableVoices = allVoices.ifEmpty { femaleVoices },
                                 onUpdateEi = { enabled, transparency, moodCheckIn, lastMood ->
                                     viewModel.updateEmotionalIntelligence(enabled, transparency, moodCheckIn, lastMood)
                                 },
@@ -492,6 +502,36 @@ private fun RaphaelAuthenticatedShell(
                                         wakeEnabled = settings.wakePhraseDetectionEnabled,
                                     )
                                 },
+                                onUpdateThinkingAndMood = { tMode, autoMood, manMood ->
+                                    viewModel.updateThinkingAndMood(tMode, autoMood, manMood)
+                                },
+                                onUpdatePersonalityStudio = { preset, tone, humorLvl, formality, len, proact, empathy, addr, customTitle, langMode, customLang, script, instr ->
+                                    viewModel.updatePersonalityStudio(
+                                        preset, tone, humorLvl, formality, len, proact, empathy,
+                                        addr, customTitle, langMode, customLang, script, instr,
+                                    )
+                                },
+                                onSelectVoice = { viewModel.updateSelectedVoice(it) },
+                                onUpdateSpeechRate = { r ->
+                                    viewModel.updateVoiceSettings(
+                                        language = settings.voiceLanguage,
+                                        preferFemale = settings.preferFemaleVoice,
+                                        rate = r,
+                                        pitch = settings.ttsPitch,
+                                        autoSpeak = settings.autoSpeakResponses,
+                                        wakePhrase = settings.wakePhrase,
+                                        wakeEnabled = settings.wakePhraseDetectionEnabled,
+                                    )
+                                },
+                                onPreviewVoice = { viewModel.speakText(it) },
+                                onSaveProfile = { name, isDef -> viewModel.saveProfileFromCurrent(name, isDef) },
+                                onRenameProfile = { id, newName -> viewModel.renameProfile(id, newName) },
+                                onDuplicateProfile = { viewModel.duplicateProfile(it) },
+                                onDeleteProfile = { viewModel.deleteProfile(it) },
+                                onActivateProfile = { viewModel.activateProfile(it) },
+                                onDeactivateCustomProfile = { viewModel.deactivateCustomProfile() },
+                                onSetDefaultProfile = { viewModel.setDefaultProfile(it) },
+                                onResetToDefault = { viewModel.resetPersonalityToDefaults() },
                             )
                         }
 
@@ -512,6 +552,8 @@ private fun RaphaelAuthenticatedShell(
                                 isSpeaking = isSpeaking,
                                 partialTranscript = partialTranscript,
                                 femaleVoices = femaleVoices,
+                                allVoices = allVoices,
+                                currentMood = currentMood,
                                 settings = settings,
                                 onStartListening = {
                                     viewModel.startVoiceDictation { transcript ->
@@ -521,6 +563,7 @@ private fun RaphaelAuthenticatedShell(
                                 onStopListening = { viewModel.stopVoiceDictation() },
                                 onSpeakSample = { viewModel.speakText(it) },
                                 onStopSpeaking = { viewModel.stopSpeaking() },
+                                onSelectVoice = { viewModel.updateSelectedVoice(it) },
                                 onUpdateVoiceSettings = { lang, female, rate, pitch, autoSpeak, wake, wakeEnabled ->
                                     viewModel.updateVoiceSettings(lang, female, rate, pitch, autoSpeak, wake, wakeEnabled)
                                 },
@@ -563,6 +606,7 @@ private fun RaphaelAuthenticatedShell(
                                 hasMore = hasMoreMemories,
                                 isLoadingMore = isLoadingMore,
                                 onCreateMemory = { cat, content, pinned -> viewModel.createMemory(cat, content, pinned) },
+                                onEditMemory = { mem, cat, content, pinned -> viewModel.editMemory(mem, cat, content, pinned) },
                                 onTogglePinned = { viewModel.toggleMemoryPinned(it) },
                                 onDeleteMemory = { viewModel.deleteMemory(it) },
                                 onClearAll = { viewModel.clearAllMemories() },

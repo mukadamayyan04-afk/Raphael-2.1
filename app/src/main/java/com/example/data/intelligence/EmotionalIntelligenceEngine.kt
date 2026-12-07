@@ -35,6 +35,10 @@ class EmotionalIntelligenceEngine {
         "stressed", "overwhelmed", "deadline", "urgent", "panic", "too much",
         "anxious", "exhausted", "burnout", "tension", "ghabra", "thak",
     )
+    private val curiosityCues = listOf(
+        "curious", "wonder", "how does", "why does", "tell me more", "explore",
+        "fascinating", "interesting", "what if", "kaise kaam karta", "kasa kaam karta",
+    )
 
     fun analyzeMessage(
         message: String,
@@ -68,6 +72,7 @@ class EmotionalIntelligenceEngine {
         addCueScore(EmotionCategory.CONFUSION, confusionCues, 1.15f)
         addCueScore(EmotionCategory.SADNESS, sadnessCues, 1.2f)
         addCueScore(EmotionCategory.EXCITEMENT, excitementCues, 1.15f)
+        addCueScore(EmotionCategory.CURIOSITY, curiosityCues, 1.1f)
         addCueScore(EmotionCategory.HAPPINESS, happinessCues, 1.0f)
 
         // Punctuation & intensity cues

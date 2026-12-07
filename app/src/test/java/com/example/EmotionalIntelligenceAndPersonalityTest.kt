@@ -2,12 +2,21 @@ package com.example
 
 import com.example.data.intelligence.EmotionalIntelligenceEngine
 import com.example.data.intelligence.PersonalityEngine
+import com.example.data.model.AddressingStyle
 import com.example.data.model.ChatMessage
 import com.example.data.model.EmotionCategory
+import com.example.data.model.FormalityLevel
+import com.example.data.model.HumorLevel
 import com.example.data.model.HumorPreference
+import com.example.data.model.LanguageMode
 import com.example.data.model.MemoryItem
+import com.example.data.model.PersonalityPreset
 import com.example.data.model.PersonalityProfile
+import com.example.data.model.ProactivityLevel
+import com.example.data.model.RaphaelMood
 import com.example.data.model.ResponseLength
+import com.example.data.model.ScriptPreference
+import com.example.data.model.ToneStyle
 import com.example.data.model.VoiceLanguage
 import com.example.data.prefs.RaphaelSettings
 import org.junit.Assert.assertEquals
@@ -21,7 +30,7 @@ class EmotionalIntelligenceAndPersonalityTest {
     private val personalityEngine = PersonalityEngine(eiEngine)
 
     @Test
-    fun detectsAllSevenEmotionCategoriesWithNonDiagnosticUncertainty() {
+    fun detectsAllEightEmotionCategoriesIncludingCuriosityWithNonDiagnosticUncertainty() {
         val cases = listOf(
             "I am so happy and grateful, that worked amazingly well!" to EmotionCategory.HAPPINESS,
             "Feeling really sad and disappointed today." to EmotionCategory.SADNESS,
@@ -29,6 +38,7 @@ class EmotionalIntelligenceAndPersonalityTest {
             "I don't understand how this works, super confused??" to EmotionCategory.CONFUSION,
             "Let's go!! Incredible breakthrough, can't wait!" to EmotionCategory.EXCITEMENT,
             "I am completely overwhelmed with this urgent deadline and stressed." to EmotionCategory.STRESS,
+            "I am curious to explore why Kotlin inline classes work like that!" to EmotionCategory.CURIOSITY,
             "List the HTTP methods supported by REST." to EmotionCategory.NEUTRAL,
         )
 
@@ -56,7 +66,74 @@ class EmotionalIntelligenceAndPersonalityTest {
     }
 
     @Test
-    fun personalityEngineSupportsAllProfilesLanguagesAndTruthfulnessRule() {
+    fun personalityEngineSupportsAllPresetsAddressingStylesAndTruthfulnessRule() {
+        PersonalityPreset.entries.forEach { preset ->
+            val settings = RaphaelSettings(
+                personalityPreset = preset,
+                personalityProfile = preset.mappedLegacyProfile,
+                toneStyle = preset.defaultTone,
+                humorLevel = preset.defaultHumor,
+                formalityLevel = preset.defaultFormality,
+                responseLength = preset.defaultLength,
+                proactivityLevel = preset.defaultProactivity,
+                empathyLevel = preset.defaultEmpathy,
+                addressingStyle = AddressingStyle.JI_BOSS,
+                voiceLanguage = VoiceLanguage.ENGLISH,
+                eiEnabled = true,
+                autoMemoryEnabled = true,
+                customInstructions = "Verify edge cases explicitly.",
+            )
+            val instruction = personalityEngine.buildSystemInstruction(
+                settings = settings,
+                pinnedMemories = listOf(MemoryItem(id = "m1", category = "PREFERENCE", content = "Use Kotlin")),
+                activePrompts = emptyList(),
+                emotionAnalysis = eiEngine.analyzeMessage("Show me Kotlin flow usage"),
+                mood = RaphaelMood.FOCUSED,
+            )
+            assertTrue(instruction.contains("Epistemic honesty and accuracy strictly take priority"))
+            assertTrue(instruction.contains("respectfully explain the flaw"))
+            assertTrue(instruction.contains("Ji Boss"))
+            assertTrue(instruction.contains(preset.label))
+            assertTrue(instruction.contains("Verify edge cases explicitly."))
+            assertTrue(instruction.contains("Use Kotlin"))
+            assertTrue(instruction.contains("never claim genuine human consciousness"))
+        }
+
+        // Custom addressing title + Roman Hinglish strict no-Devanagari
+        val customSettings = RaphaelSettings(
+            addressingStyle = AddressingStyle.CUSTOM,
+            customAddressingTitle = "Captain",
+            languageMode = LanguageMode.ROMAN_HINGLISH,
+            scriptPreference = ScriptPreference.ROMAN_LATIN,
+            voiceLanguage = VoiceLanguage.ROMAN_HINGLISH,
+            toneStyle = ToneStyle.WITTY,
+            humorLevel = HumorLevel.HIGH,
+            formalityLevel = FormalityLevel.CASUAL,
+            proactivityLevel = ProactivityLevel.HIGH,
+        )
+        val customInstruction = personalityEngine.buildSystemInstruction(
+            settings = customSettings,
+            pinnedMemories = emptyList(),
+            activePrompts = emptyList(),
+            emotionAnalysis = null,
+            mood = RaphaelMood.PLAYFUL,
+        )
+        assertTrue(customInstruction.contains("\"Captain\""))
+        assertTrue(customInstruction.contains("never Devanagari script"))
+        assertFalse(customInstruction.contains("Emotional Intelligence Guidance"))
+
+        // Studio preview check (Roman Hinglish must contain no Devanagari unicode chars)
+        val preview = personalityEngine.generatePreviewConversation(
+            settings = customSettings,
+            samplePrompt = "App optimize kaise karein?",
+            mood = RaphaelMood.PLAYFUL,
+        )
+        assertTrue(preview.contains("Captain"))
+        assertFalse(Regex("[\\u0900-\\u097F]").containsMatchIn(preview))
+    }
+
+    @Test
+    fun legacyProfileEnumCompatibilityRemainsIntact() {
         VoiceLanguage.entries.forEach { lang ->
             PersonalityProfile.entries.forEach { profile ->
                 val settings = RaphaelSettings(
@@ -64,29 +141,16 @@ class EmotionalIntelligenceAndPersonalityTest {
                     responseLength = ResponseLength.BRIEF,
                     humorPreference = HumorPreference.SUBTLE,
                     voiceLanguage = lang,
-                    eiEnabled = true,
-                    autoMemoryEnabled = true,
                 )
                 val instruction = personalityEngine.buildSystemInstruction(
                     settings = settings,
-                    pinnedMemories = listOf(MemoryItem(id = "m1", category = "PREFERENCE", content = "Use Kotlin")),
+                    pinnedMemories = emptyList(),
                     activePrompts = emptyList(),
-                    emotionAnalysis = eiEngine.analyzeMessage("Show me Kotlin flow usage"),
+                    emotionAnalysis = null,
                 )
-                assertTrue(instruction.contains("Epistemic honesty and accuracy strictly take priority"))
                 assertTrue(instruction.contains(profile.label))
                 assertTrue(instruction.contains(lang.label))
-                assertTrue(instruction.contains("Use Kotlin"))
             }
         }
-
-        val hinglish = personalityEngine.buildSystemInstruction(
-            settings = RaphaelSettings(voiceLanguage = VoiceLanguage.ROMAN_HINGLISH),
-            pinnedMemories = emptyList(),
-            activePrompts = emptyList(),
-            emotionAnalysis = null,
-        )
-        assertTrue(hinglish.contains("never Devanagari script"))
-        assertFalse(hinglish.contains("Emotional Intelligence Guidance"))
     }
 }

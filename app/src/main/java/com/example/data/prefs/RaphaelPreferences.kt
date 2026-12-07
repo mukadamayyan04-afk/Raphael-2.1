@@ -9,13 +9,27 @@ import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.data.model.AddressingStyle
 import com.example.data.model.AiProviderType
+import com.example.data.model.EmpathyLevel
+import com.example.data.model.FormalityLevel
+import com.example.data.model.HumorLevel
 import com.example.data.model.HumorPreference
+import com.example.data.model.LanguageMode
+import com.example.data.model.PersonalityPreset
 import com.example.data.model.PersonalityProfile
+import com.example.data.model.ProactivityLevel
+import com.example.data.model.RaphaelMood
 import com.example.data.model.ResponseLength
+import com.example.data.model.SavedPersonalityProfile
+import com.example.data.model.ScriptPreference
+import com.example.data.model.ThinkingMode
+import com.example.data.model.ToneStyle
 import com.example.data.model.VoiceLanguage
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
+import org.json.JSONArray
+import org.json.JSONObject
 import java.util.UUID
 
 private val Context.raphaelDataStore: DataStore<Preferences> by preferencesDataStore(name = "raphael_settings")
@@ -31,6 +45,7 @@ data class RaphaelSettings(
     val timeoutSeconds: Int = 25,
     val voiceLanguage: VoiceLanguage = VoiceLanguage.ENGLISH,
     val preferFemaleVoice: Boolean = true,
+    val selectedVoiceName: String = "",
     val ttsSpeechRate: Float = 1.0f,
     val ttsPitch: Float = 1.05f,
     val autoSpeakResponses: Boolean = false,
@@ -58,10 +73,31 @@ data class RaphaelSettings(
     val eiShowTransparency: Boolean = true,
     val eiMoodCheckInEnabled: Boolean = false,
     val lastMoodCheckIn: String = "Neutral",
-    // Personality Engine
+    // Personality Engine & Studio
     val personalityProfile: PersonalityProfile = PersonalityProfile.ANALYTICAL,
+    val personalityPreset: PersonalityPreset = PersonalityPreset.FRIENDLY_ASSISTANT,
+    val toneStyle: ToneStyle = ToneStyle.FRIENDLY,
+    val humorLevel: HumorLevel = HumorLevel.LOW,
+    val formalityLevel: FormalityLevel = FormalityLevel.BALANCED,
     val responseLength: ResponseLength = ResponseLength.BALANCED,
+    val proactivityLevel: ProactivityLevel = ProactivityLevel.MEDIUM,
+    val empathyLevel: EmpathyLevel = EmpathyLevel.MEDIUM,
     val humorPreference: HumorPreference = HumorPreference.NONE,
+    val addressingStyle: AddressingStyle = AddressingStyle.JI_BOSS,
+    val customAddressingTitle: String = "",
+    val customInstructions: String = "",
+    // Thinking & Mood Engines
+    val thinkingMode: ThinkingMode = ThinkingMode.AUTO,
+    val autoMoodEnabled: Boolean = true,
+    val manualMood: RaphaelMood = RaphaelMood.NEUTRAL,
+    // Language & Communication Engine
+    val languageMode: LanguageMode = LanguageMode.AUTO,
+    val customLanguageName: String = "",
+    val scriptPreference: ScriptPreference = ScriptPreference.AUTO,
+    // Multi-Profile Studio
+    val savedProfiles: List<SavedPersonalityProfile> = emptyList(),
+    val activeProfileId: String = "",
+    val defaultProfileId: String = "",
     // Parallel Multi-Command Engine
     val maxConcurrentTasks: Int = 5,
     val continuousModeEnabled: Boolean = true,
@@ -83,6 +119,7 @@ class RaphaelPreferences(private val context: Context) {
         val TIMEOUT_SECONDS = intPreferencesKey("timeout_seconds")
         val VOICE_LANGUAGE = stringPreferencesKey("voice_language")
         val PREFER_FEMALE_VOICE = booleanPreferencesKey("prefer_female_voice")
+        val SELECTED_VOICE_NAME = stringPreferencesKey("selected_voice_name")
         val TTS_RATE = floatPreferencesKey("tts_rate")
         val TTS_PITCH = floatPreferencesKey("tts_pitch")
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
@@ -108,8 +145,26 @@ class RaphaelPreferences(private val context: Context) {
         val EI_MOOD_CHECKIN_ENABLED = booleanPreferencesKey("ei_mood_checkin_enabled")
         val LAST_MOOD_CHECKIN = stringPreferencesKey("last_mood_checkin")
         val PERSONALITY_PROFILE = stringPreferencesKey("personality_profile")
+        val PERSONALITY_PRESET = stringPreferencesKey("personality_preset")
+        val TONE_STYLE = stringPreferencesKey("tone_style")
+        val HUMOR_LEVEL = stringPreferencesKey("humor_level")
+        val FORMALITY_LEVEL = stringPreferencesKey("formality_level")
         val RESPONSE_LENGTH = stringPreferencesKey("response_length")
+        val PROACTIVITY_LEVEL = stringPreferencesKey("proactivity_level")
+        val EMPATHY_LEVEL = stringPreferencesKey("empathy_level")
         val HUMOR_PREFERENCE = stringPreferencesKey("humor_preference")
+        val ADDRESSING_STYLE = stringPreferencesKey("addressing_style")
+        val CUSTOM_ADDRESSING_TITLE = stringPreferencesKey("custom_addressing_title")
+        val CUSTOM_INSTRUCTIONS = stringPreferencesKey("custom_instructions")
+        val THINKING_MODE = stringPreferencesKey("thinking_mode")
+        val AUTO_MOOD_ENABLED = booleanPreferencesKey("auto_mood_enabled")
+        val MANUAL_MOOD = stringPreferencesKey("manual_mood")
+        val LANGUAGE_MODE = stringPreferencesKey("language_mode")
+        val CUSTOM_LANGUAGE_NAME = stringPreferencesKey("custom_language_name")
+        val SCRIPT_PREFERENCE = stringPreferencesKey("script_preference")
+        val SAVED_PROFILES_JSON = stringPreferencesKey("saved_profiles_json")
+        val ACTIVE_PROFILE_ID = stringPreferencesKey("active_profile_id")
+        val DEFAULT_PROFILE_ID = stringPreferencesKey("default_profile_id")
         val MAX_CONCURRENT_TASKS = intPreferencesKey("max_concurrent_tasks")
         val CONTINUOUS_MODE_ENABLED = booleanPreferencesKey("continuous_mode_enabled")
         val DISABLED_API_IDS = stringPreferencesKey("disabled_api_ids")
@@ -128,13 +183,59 @@ class RaphaelPreferences(private val context: Context) {
             it.name == prefs[Keys.PERSONALITY_PROFILE]
         } ?: PersonalityProfile.ANALYTICAL
 
+        val preset = PersonalityPreset.entries.firstOrNull {
+            it.name == prefs[Keys.PERSONALITY_PRESET]
+        } ?: PersonalityPreset.FRIENDLY_ASSISTANT
+
+        val toneStyle = ToneStyle.entries.firstOrNull {
+            it.name == prefs[Keys.TONE_STYLE]
+        } ?: ToneStyle.FRIENDLY
+
+        val humorLevel = HumorLevel.entries.firstOrNull {
+            it.name == prefs[Keys.HUMOR_LEVEL]
+        } ?: HumorLevel.LOW
+
+        val formality = FormalityLevel.entries.firstOrNull {
+            it.name == prefs[Keys.FORMALITY_LEVEL]
+        } ?: FormalityLevel.BALANCED
+
         val respLength = ResponseLength.entries.firstOrNull {
             it.name == prefs[Keys.RESPONSE_LENGTH]
         } ?: ResponseLength.BALANCED
 
+        val proactivity = ProactivityLevel.entries.firstOrNull {
+            it.name == prefs[Keys.PROACTIVITY_LEVEL]
+        } ?: ProactivityLevel.MEDIUM
+
+        val empathy = EmpathyLevel.entries.firstOrNull {
+            it.name == prefs[Keys.EMPATHY_LEVEL]
+        } ?: EmpathyLevel.MEDIUM
+
         val humor = HumorPreference.entries.firstOrNull {
             it.name == prefs[Keys.HUMOR_PREFERENCE]
         } ?: HumorPreference.NONE
+
+        val addressing = AddressingStyle.entries.firstOrNull {
+            it.name == prefs[Keys.ADDRESSING_STYLE]
+        } ?: AddressingStyle.JI_BOSS
+
+        val thinkingMode = ThinkingMode.entries.firstOrNull {
+            it.name == prefs[Keys.THINKING_MODE]
+        } ?: ThinkingMode.AUTO
+
+        val manualMood = RaphaelMood.entries.firstOrNull {
+            it.name == prefs[Keys.MANUAL_MOOD]
+        } ?: RaphaelMood.NEUTRAL
+
+        val languageMode = LanguageMode.entries.firstOrNull {
+            it.name == prefs[Keys.LANGUAGE_MODE]
+        } ?: LanguageMode.AUTO
+
+        val scriptPref = ScriptPreference.entries.firstOrNull {
+            it.name == prefs[Keys.SCRIPT_PREFERENCE]
+        } ?: ScriptPreference.AUTO
+
+        val savedProfiles = decodeProfiles(prefs[Keys.SAVED_PROFILES_JSON])
 
         val recent = prefs[Keys.RECENT_SEARCHES]
             ?.split("||")
@@ -165,6 +266,7 @@ class RaphaelPreferences(private val context: Context) {
             timeoutSeconds = (prefs[Keys.TIMEOUT_SECONDS] ?: 25).coerceIn(10, 60),
             voiceLanguage = lang,
             preferFemaleVoice = prefs[Keys.PREFER_FEMALE_VOICE] ?: true,
+            selectedVoiceName = prefs[Keys.SELECTED_VOICE_NAME] ?: "",
             ttsSpeechRate = prefs[Keys.TTS_RATE] ?: 1.0f,
             ttsPitch = prefs[Keys.TTS_PITCH] ?: 1.05f,
             autoSpeakResponses = prefs[Keys.AUTO_SPEAK] ?: false,
@@ -191,8 +293,26 @@ class RaphaelPreferences(private val context: Context) {
             eiMoodCheckInEnabled = prefs[Keys.EI_MOOD_CHECKIN_ENABLED] ?: false,
             lastMoodCheckIn = prefs[Keys.LAST_MOOD_CHECKIN] ?: "Neutral",
             personalityProfile = personality,
+            personalityPreset = preset,
+            toneStyle = toneStyle,
+            humorLevel = humorLevel,
+            formalityLevel = formality,
             responseLength = respLength,
+            proactivityLevel = proactivity,
+            empathyLevel = empathy,
             humorPreference = humor,
+            addressingStyle = addressing,
+            customAddressingTitle = prefs[Keys.CUSTOM_ADDRESSING_TITLE] ?: "",
+            customInstructions = prefs[Keys.CUSTOM_INSTRUCTIONS] ?: "",
+            thinkingMode = thinkingMode,
+            autoMoodEnabled = prefs[Keys.AUTO_MOOD_ENABLED] ?: true,
+            manualMood = manualMood,
+            languageMode = languageMode,
+            customLanguageName = prefs[Keys.CUSTOM_LANGUAGE_NAME] ?: "",
+            scriptPreference = scriptPref,
+            savedProfiles = savedProfiles,
+            activeProfileId = prefs[Keys.ACTIVE_PROFILE_ID] ?: "",
+            defaultProfileId = prefs[Keys.DEFAULT_PROFILE_ID] ?: "",
             maxConcurrentTasks = (prefs[Keys.MAX_CONCURRENT_TASKS] ?: 5).coerceIn(1, 10),
             continuousModeEnabled = prefs[Keys.CONTINUOUS_MODE_ENABLED] ?: true,
             disabledApiIds = disabledApis,
@@ -245,6 +365,209 @@ class RaphaelPreferences(private val context: Context) {
             it[Keys.PERSONALITY_PROFILE] = profile.name
             it[Keys.RESPONSE_LENGTH] = length.name
             it[Keys.HUMOR_PREFERENCE] = humor.name
+            it[Keys.HUMOR_LEVEL] = if (humor == HumorPreference.NONE) HumorLevel.OFF.name else HumorLevel.LOW.name
+        }
+    }
+
+    suspend fun updateThinkingAndMood(
+        thinkingMode: ThinkingMode,
+        autoMoodEnabled: Boolean,
+        manualMood: RaphaelMood,
+    ) {
+        context.raphaelDataStore.edit {
+            it[Keys.THINKING_MODE] = thinkingMode.name
+            it[Keys.AUTO_MOOD_ENABLED] = autoMoodEnabled
+            it[Keys.MANUAL_MOOD] = manualMood.name
+        }
+    }
+
+    suspend fun updatePersonalityStudio(
+        preset: PersonalityPreset,
+        toneStyle: ToneStyle,
+        humorLevel: HumorLevel,
+        formalityLevel: FormalityLevel,
+        responseLength: ResponseLength,
+        proactivityLevel: ProactivityLevel,
+        empathyLevel: EmpathyLevel,
+        addressingStyle: AddressingStyle,
+        customAddressingTitle: String,
+        languageMode: LanguageMode,
+        customLanguageName: String,
+        scriptPreference: ScriptPreference,
+        customInstructions: String,
+    ) {
+        context.raphaelDataStore.edit {
+            it[Keys.PERSONALITY_PRESET] = preset.name
+            it[Keys.PERSONALITY_PROFILE] = preset.mappedLegacyProfile.name
+            it[Keys.TONE_STYLE] = toneStyle.name
+            it[Keys.HUMOR_LEVEL] = humorLevel.name
+            it[Keys.HUMOR_PREFERENCE] = if (humorLevel == HumorLevel.OFF) HumorPreference.NONE.name else HumorPreference.SUBTLE.name
+            it[Keys.FORMALITY_LEVEL] = formalityLevel.name
+            it[Keys.RESPONSE_LENGTH] = responseLength.name
+            it[Keys.PROACTIVITY_LEVEL] = proactivityLevel.name
+            it[Keys.EMPATHY_LEVEL] = empathyLevel.name
+            it[Keys.ADDRESSING_STYLE] = addressingStyle.name
+            it[Keys.CUSTOM_ADDRESSING_TITLE] = customAddressingTitle.trim()
+            it[Keys.LANGUAGE_MODE] = languageMode.name
+            it[Keys.CUSTOM_LANGUAGE_NAME] = customLanguageName.trim()
+            it[Keys.SCRIPT_PREFERENCE] = scriptPreference.name
+            it[Keys.CUSTOM_INSTRUCTIONS] = customInstructions.trim()
+            when (languageMode) {
+                LanguageMode.ENGLISH -> it[Keys.VOICE_LANGUAGE] = VoiceLanguage.ENGLISH.name
+                LanguageMode.HINDI -> it[Keys.VOICE_LANGUAGE] = VoiceLanguage.HINDI.name
+                LanguageMode.MARATHI -> it[Keys.VOICE_LANGUAGE] = VoiceLanguage.MARATHI.name
+                LanguageMode.ROMAN_HINGLISH -> it[Keys.VOICE_LANGUAGE] = VoiceLanguage.ROMAN_HINGLISH.name
+                else -> Unit
+            }
+        }
+    }
+
+    suspend fun saveVoiceSelection(selectedVoiceName: String) {
+        context.raphaelDataStore.edit {
+            it[Keys.SELECTED_VOICE_NAME] = selectedVoiceName
+        }
+    }
+
+    suspend fun savePersonalityProfiles(
+        profiles: List<SavedPersonalityProfile>,
+        activeProfileId: String,
+        defaultProfileId: String,
+    ) {
+        context.raphaelDataStore.edit {
+            it[Keys.SAVED_PROFILES_JSON] = encodeProfiles(profiles)
+            it[Keys.ACTIVE_PROFILE_ID] = activeProfileId
+            it[Keys.DEFAULT_PROFILE_ID] = defaultProfileId
+        }
+    }
+
+    suspend fun applySavedProfile(profile: SavedPersonalityProfile) {
+        updatePersonalityStudio(
+            preset = profile.preset,
+            toneStyle = profile.toneStyle,
+            humorLevel = profile.humorLevel,
+            formalityLevel = profile.formalityLevel,
+            responseLength = profile.responseLength,
+            proactivityLevel = profile.proactivityLevel,
+            empathyLevel = profile.empathyLevel,
+            addressingStyle = profile.addressingStyle,
+            customAddressingTitle = profile.customAddressingTitle,
+            languageMode = profile.languageMode,
+            customLanguageName = profile.customLanguageName,
+            scriptPreference = profile.scriptPreference,
+            customInstructions = profile.customInstructions,
+        )
+        updateThinkingAndMood(
+            thinkingMode = profile.thinkingMode,
+            autoMoodEnabled = profile.autoMoodEnabled,
+            manualMood = profile.manualMood,
+        )
+        context.raphaelDataStore.edit {
+            it[Keys.ACTIVE_PROFILE_ID] = profile.id
+        }
+    }
+
+    suspend fun resetPersonalityToDefault() {
+        updatePersonalityStudio(
+            preset = PersonalityPreset.FRIENDLY_ASSISTANT,
+            toneStyle = ToneStyle.FRIENDLY,
+            humorLevel = HumorLevel.LOW,
+            formalityLevel = FormalityLevel.BALANCED,
+            responseLength = ResponseLength.BALANCED,
+            proactivityLevel = ProactivityLevel.MEDIUM,
+            empathyLevel = EmpathyLevel.MEDIUM,
+            addressingStyle = AddressingStyle.JI_BOSS,
+            customAddressingTitle = "",
+            languageMode = LanguageMode.AUTO,
+            customLanguageName = "",
+            scriptPreference = ScriptPreference.AUTO,
+            customInstructions = "",
+        )
+        updateThinkingAndMood(
+            thinkingMode = ThinkingMode.AUTO,
+            autoMoodEnabled = true,
+            manualMood = RaphaelMood.NEUTRAL,
+        )
+        context.raphaelDataStore.edit {
+            it[Keys.ACTIVE_PROFILE_ID] = ""
+        }
+    }
+
+    private fun encodeProfiles(profiles: List<SavedPersonalityProfile>): String {
+        val arr = JSONArray()
+        profiles.forEach { p ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", p.id)
+                    put("name", p.name)
+                    put("isDefault", p.isDefault)
+                    put("preset", p.preset.name)
+                    put("toneStyle", p.toneStyle.name)
+                    put("humorLevel", p.humorLevel.name)
+                    put("formalityLevel", p.formalityLevel.name)
+                    put("responseLength", p.responseLength.name)
+                    put("proactivityLevel", p.proactivityLevel.name)
+                    put("empathyLevel", p.empathyLevel.name)
+                    put("addressingStyle", p.addressingStyle.name)
+                    put("customAddressingTitle", p.customAddressingTitle)
+                    put("thinkingMode", p.thinkingMode.name)
+                    put("autoMoodEnabled", p.autoMoodEnabled)
+                    put("manualMood", p.manualMood.name)
+                    put("languageMode", p.languageMode.name)
+                    put("customLanguageName", p.customLanguageName)
+                    put("scriptPreference", p.scriptPreference.name)
+                    put("customInstructions", p.customInstructions)
+                }
+            )
+        }
+        return arr.toString()
+    }
+
+    private fun decodeProfiles(jsonStr: String?): List<SavedPersonalityProfile> {
+        if (jsonStr.isNullOrBlank()) return emptyList()
+        return try {
+            val arr = JSONArray(jsonStr)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    add(
+                        SavedPersonalityProfile(
+                            id = obj.optString("id", UUID.randomUUID().toString()),
+                            name = obj.optString("name", "Profile ${i + 1}"),
+                            isDefault = obj.optBoolean("isDefault", false),
+                            preset = PersonalityPreset.entries.firstOrNull { it.name == obj.optString("preset") }
+                                ?: PersonalityPreset.CUSTOM,
+                            toneStyle = ToneStyle.entries.firstOrNull { it.name == obj.optString("toneStyle") }
+                                ?: ToneStyle.FRIENDLY,
+                            humorLevel = HumorLevel.entries.firstOrNull { it.name == obj.optString("humorLevel") }
+                                ?: HumorLevel.LOW,
+                            formalityLevel = FormalityLevel.entries.firstOrNull { it.name == obj.optString("formalityLevel") }
+                                ?: FormalityLevel.BALANCED,
+                            responseLength = ResponseLength.entries.firstOrNull { it.name == obj.optString("responseLength") }
+                                ?: ResponseLength.BALANCED,
+                            proactivityLevel = ProactivityLevel.entries.firstOrNull { it.name == obj.optString("proactivityLevel") }
+                                ?: ProactivityLevel.MEDIUM,
+                            empathyLevel = EmpathyLevel.entries.firstOrNull { it.name == obj.optString("empathyLevel") }
+                                ?: EmpathyLevel.MEDIUM,
+                            addressingStyle = AddressingStyle.entries.firstOrNull { it.name == obj.optString("addressingStyle") }
+                                ?: AddressingStyle.JI_BOSS,
+                            customAddressingTitle = obj.optString("customAddressingTitle", ""),
+                            thinkingMode = ThinkingMode.entries.firstOrNull { it.name == obj.optString("thinkingMode") }
+                                ?: ThinkingMode.AUTO,
+                            autoMoodEnabled = obj.optBoolean("autoMoodEnabled", true),
+                            manualMood = RaphaelMood.entries.firstOrNull { it.name == obj.optString("manualMood") }
+                                ?: RaphaelMood.NEUTRAL,
+                            languageMode = LanguageMode.entries.firstOrNull { it.name == obj.optString("languageMode") }
+                                ?: LanguageMode.AUTO,
+                            customLanguageName = obj.optString("customLanguageName", ""),
+                            scriptPreference = ScriptPreference.entries.firstOrNull { it.name == obj.optString("scriptPreference") }
+                                ?: ScriptPreference.AUTO,
+                            customInstructions = obj.optString("customInstructions", ""),
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 

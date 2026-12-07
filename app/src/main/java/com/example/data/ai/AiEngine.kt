@@ -5,6 +5,8 @@ import android.util.Log
 import com.example.data.model.AiProviderType
 import com.example.data.model.ChatMessage
 import com.example.data.model.ProviderTelemetry
+import com.example.data.model.ThinkingMode
+import com.example.data.model.ThinkingResolution
 import com.example.data.prefs.RaphaelSettings
 import com.google.firebase.Firebase
 import com.google.firebase.ai.GenerativeModel
@@ -38,11 +40,13 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 private const val TAG = "RaphaelAiEngine"
 private const val PRIMARY_TIMEOUT_MS = 25_000L
 private const val FALLBACK_TIMEOUT_MS = 35_000L
+private const val SAFE_CACHE_TTL_MS = 60_000L
 
 private val TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:429|503|504)\\b")
 private val NON_TRANSIENT_HTTP_STATUS_REGEX = Regex("\\b(?:400|401|403)\\b")
@@ -63,6 +67,14 @@ data class AiStreamEvent(
     val providerUsed: AiProviderType,
     val modelUsed: String,
     val isComplete: Boolean,
+    val fromCache: Boolean = false,
+)
+
+private data class CachedAiResponse(
+    val text: String,
+    val providerUsed: AiProviderType,
+    val modelUsed: String,
+    val cachedAtMillis: Long,
 )
 
 class AiEngine {
@@ -73,6 +85,9 @@ class AiEngine {
         .writeTimeout(20, TimeUnit.SECONDS)
         .build()
 
+    private val responseCache = ConcurrentHashMap<String, CachedAiResponse>()
+    private val inFlightKeys = ConcurrentHashMap<String, Long>()
+
     private val _telemetry = MutableStateFlow(
         mapOf(
             AiProviderType.GEMINI to ProviderTelemetry(AiProviderType.GEMINI, status = "App Check Ready"),
@@ -82,17 +97,44 @@ class AiEngine {
     )
     val telemetry: StateFlow<Map<AiProviderType, ProviderTelemetry>> = _telemetry.asStateFlow()
 
+    fun isDuplicateInFlight(cacheKey: String, windowMs: Long = 1_500L): Boolean {
+        val now = System.currentTimeMillis()
+        val prev = inFlightKeys[cacheKey]
+        if (prev != null && (now - prev) < windowMs) return true
+        inFlightKeys[cacheKey] = now
+        return false
+    }
+
+    fun clearInFlight(cacheKey: String) {
+        inFlightKeys.remove(cacheKey)
+    }
+
+    fun buildSafeCacheKey(
+        provider: AiProviderType,
+        modelName: String,
+        thinkingMode: ThinkingMode,
+        promptText: String,
+        systemInstruction: String,
+    ): String {
+        val normalizedPrompt = promptText.trim().lowercase()
+        val sysHash = systemInstruction.hashCode()
+        return "${provider.name}|$modelName|${thinkingMode.name}|$sysHash|$normalizedPrompt"
+    }
+
     private fun createGeminiModel(
         modelName: String,
         systemInstructionText: String?,
+        thinkingMode: ThinkingMode = ThinkingMode.BALANCED,
     ): GenerativeModel {
         val safeModel = when (modelName) {
             "gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.8-flash", "gemini-4-argon" -> modelName
             else -> "gemini-4-hydrogen"
         }
-        val level = when (safeModel) {
-            "gemini-3.5-flash-lite" -> ThinkingLevel.MINIMAL
-            else -> ThinkingLevel.LOW
+        val level = when (thinkingMode) {
+            ThinkingMode.FAST -> ThinkingLevel.MINIMAL
+            ThinkingMode.DEEP -> if (safeModel == "gemini-3.5-flash-lite") ThinkingLevel.MEDIUM else ThinkingLevel.HIGH
+            ThinkingMode.BALANCED, ThinkingMode.AUTO ->
+                if (safeModel == "gemini-3.5-flash-lite") ThinkingLevel.MINIMAL else ThinkingLevel.LOW
         }
         return Firebase.ai.generativeModel(
             modelName = safeModel,
@@ -108,7 +150,7 @@ class AiEngine {
     }
 
     private val fallbackGeminiModelTemplate: GenerativeModel by lazy {
-        createGeminiModel("gemini-3.5-flash-lite", null)
+        createGeminiModel("gemini-3.5-flash-lite", null, ThinkingMode.FAST)
     }
 
     private fun isTransientAiFailure(e: Exception): Boolean {
@@ -150,8 +192,14 @@ class AiEngine {
         attachedDocumentText: String?,
         systemInstruction: String,
         settings: RaphaelSettings,
+        thinkingResolution: ThinkingResolution? = null,
+        allowSafeCache: Boolean = false,
     ): Flow<AiStreamEvent> = flow {
         val provider = settings.selectedProvider
+        val effectiveThinking = thinkingResolution?.resolvedMode
+            ?: if (settings.thinkingMode == ThinkingMode.AUTO) ThinkingMode.BALANCED else settings.thinkingMode
+        val effectiveGeminiModel = thinkingResolution?.recommendedGeminiModel ?: settings.geminiModel
+
         val fullPrompt = buildString {
             if (!attachedDocumentText.isNullOrBlank()) {
                 append("[Attached Document Content]\n")
@@ -161,6 +209,33 @@ class AiEngine {
             append(promptText)
         }
 
+        val canUseCache = allowSafeCache &&
+            attachedImage == null &&
+            attachedDocumentText.isNullOrBlank() &&
+            history.isEmpty() &&
+            (thinkingResolution?.allowCache != false)
+
+        val cacheKey = if (canUseCache) {
+            buildSafeCacheKey(provider, effectiveGeminiModel, effectiveThinking, fullPrompt, systemInstruction)
+        } else null
+
+        if (cacheKey != null) {
+            val cached = responseCache[cacheKey]
+            if (cached != null && (System.currentTimeMillis() - cached.cachedAtMillis) <= SAFE_CACHE_TTL_MS) {
+                emit(
+                    AiStreamEvent(
+                        accumulatedText = cached.text,
+                        providerUsed = cached.providerUsed,
+                        modelUsed = cached.modelUsed,
+                        isComplete = true,
+                        fromCache = true,
+                    )
+                )
+                return@flow
+            }
+        }
+
+        var latestCompleted: AiStreamEvent? = null
         val startTime = System.currentTimeMillis()
         try {
             when (provider) {
@@ -170,9 +245,13 @@ class AiEngine {
                         history = history,
                         attachedImage = attachedImage,
                         systemInstruction = systemInstruction,
-                        primaryModelName = settings.geminiModel,
+                        primaryModelName = effectiveGeminiModel,
+                        thinkingMode = effectiveThinking,
                         timeoutMs = (settings.timeoutSeconds * 1000L).coerceIn(10_000L, 45_000L),
-                    ).collect { emit(it) }
+                    ).collect {
+                        if (it.isComplete) latestCompleted = it
+                        emit(it)
+                    }
                     updateTelemetry(
                         AiProviderType.GEMINI,
                         status = "Connected",
@@ -188,9 +267,13 @@ class AiEngine {
                                 history = history,
                                 attachedImage = attachedImage,
                                 systemInstruction = systemInstruction,
-                                primaryModelName = settings.geminiModel,
+                                primaryModelName = effectiveGeminiModel,
+                                thinkingMode = effectiveThinking,
                                 timeoutMs = PRIMARY_TIMEOUT_MS,
-                            ).collect { emit(it) }
+                            ).collect {
+                                if (it.isComplete) latestCompleted = it
+                                emit(it)
+                            }
                         } else {
                             throw IllegalStateException("OpenAI API key is not configured in AI Providers.")
                         }
@@ -204,7 +287,10 @@ class AiEngine {
                             history = history,
                             systemInstruction = systemInstruction,
                             extraHeaders = emptyMap(),
-                        ).collect { emit(it) }
+                        ).collect {
+                            if (it.isComplete) latestCompleted = it
+                            emit(it)
+                        }
                         updateTelemetry(
                             AiProviderType.OPENAI,
                             status = "Connected",
@@ -221,9 +307,13 @@ class AiEngine {
                                 history = history,
                                 attachedImage = attachedImage,
                                 systemInstruction = systemInstruction,
-                                primaryModelName = settings.geminiModel,
+                                primaryModelName = effectiveGeminiModel,
+                                thinkingMode = effectiveThinking,
                                 timeoutMs = PRIMARY_TIMEOUT_MS,
-                            ).collect { emit(it) }
+                            ).collect {
+                                if (it.isComplete) latestCompleted = it
+                                emit(it)
+                            }
                         } else {
                             throw IllegalStateException("OpenRouter API key is not configured in AI Providers.")
                         }
@@ -237,7 +327,10 @@ class AiEngine {
                             history = history,
                             systemInstruction = systemInstruction,
                             extraHeaders = mapOf("X-Title" to "RAPHAEL AI Assistant"),
-                        ).collect { emit(it) }
+                        ).collect {
+                            if (it.isComplete) latestCompleted = it
+                            emit(it)
+                        }
                         updateTelemetry(
                             AiProviderType.OPENROUTER,
                             status = "Connected",
@@ -245,6 +338,14 @@ class AiEngine {
                         )
                     }
                 }
+            }
+            if (cacheKey != null && latestCompleted != null && latestCompleted!!.accumulatedText.isNotBlank()) {
+                responseCache[cacheKey] = CachedAiResponse(
+                    text = latestCompleted!!.accumulatedText,
+                    providerUsed = latestCompleted!!.providerUsed,
+                    modelUsed = latestCompleted!!.modelUsed,
+                    cachedAtMillis = System.currentTimeMillis(),
+                )
             }
         } catch (e: CancellationException) {
             throw e
@@ -262,7 +363,8 @@ class AiEngine {
                     history = history,
                     attachedImage = attachedImage,
                     systemInstruction = systemInstruction,
-                    primaryModelName = settings.geminiModel,
+                    primaryModelName = effectiveGeminiModel,
+                    thinkingMode = effectiveThinking,
                     timeoutMs = PRIMARY_TIMEOUT_MS,
                 ).collect { emit(it) }
                 return@flow
@@ -277,10 +379,11 @@ class AiEngine {
         attachedImage: Bitmap?,
         systemInstruction: String,
         primaryModelName: String,
+        thinkingMode: ThinkingMode,
         timeoutMs: Long,
     ): Flow<AiStreamEvent> = flow {
-        val primary = createGeminiModel(primaryModelName, systemInstruction)
-        val fallback = createGeminiModel("gemini-3.5-flash-lite", systemInstruction)
+        val primary = createGeminiModel(primaryModelName, systemInstruction, thinkingMode)
+        val fallback = createGeminiModel("gemini-3.5-flash-lite", systemInstruction, ThinkingMode.FAST)
 
         val geminiHistory: List<Content> = history
             .filter { !it.failed && it.content.isNotBlank() && (it.role == "user" || it.role == "model") }

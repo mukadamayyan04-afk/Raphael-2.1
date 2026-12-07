@@ -72,9 +72,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import com.example.data.intelligence.LanguageResolution
 import com.example.data.model.ChatMessage
 import com.example.data.model.EmotionAnalysisResult
 import com.example.data.model.HologramState
+import com.example.data.model.RaphaelMood
+import com.example.data.model.ThinkingResolution
 import com.example.data.model.UiState
 import com.example.data.orchestrator.OrchestrationPlan
 import com.example.data.prefs.RaphaelSettings
@@ -118,6 +121,9 @@ fun ChatScreen(
     settings: RaphaelSettings,
     orchestrationPlan: OrchestrationPlan?,
     emotionAnalysis: EmotionAnalysisResult,
+    currentMood: RaphaelMood = RaphaelMood.NEUTRAL,
+    thinkingResolution: ThinkingResolution? = null,
+    languageResolution: LanguageResolution? = null,
     onSendMessage: (String) -> Unit,
     onStopStreaming: () -> Unit,
     onRegenerate: () -> Unit,
@@ -190,12 +196,15 @@ fun ChatScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 val cueLabel = if (settings.eiEnabled) {
-                    "Tone cue: ${emotionAnalysis.detectedCategory.label} (${emotionAnalysis.confidenceLabel})"
+                    "Cue: ${emotionAnalysis.detectedCategory.label}"
                 } else {
-                    "Tone adaptation: Off"
+                    "EI: Off"
                 }
+                val thinkLabel = (thinkingResolution?.resolvedMode ?: settings.thinkingMode).label
+                val langLabel = languageResolution?.effectiveLanguageLabel ?: settings.languageMode.label
+                val addressLabel = settings.addressingStyle.resolvePhrase(settings.customAddressingTitle)
                 Text(
-                    text = "$cueLabel • ${settings.personalityProfile.label} • ${settings.voiceLanguage.label}",
+                    text = "$cueLabel • Mood: ${currentMood.label} • $thinkLabel • $addressLabel • $langLabel",
                     style = MaterialTheme.typography.labelSmall,
                     color = TextSecondary,
                     maxLines = 1,
@@ -234,6 +243,7 @@ fun ChatScreen(
                             highDetail = settings.hologramHighDetail,
                             showParticles = settings.hologramShowParticles,
                             size = 210.dp,
+                            mood = currentMood,
                         )
                     }
                     item {
@@ -308,9 +318,10 @@ fun ChatScreen(
                                     highDetail = false,
                                     showParticles = false,
                                     size = 28.dp,
+                                    mood = currentMood,
                                 )
                                 Text(
-                                    text = "RAPHAEL is synthesizing...",
+                                    text = "RAPHAEL (${(thinkingResolution?.resolvedMode ?: settings.thinkingMode).label}) is synthesizing...",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = PrimaryGold,
                                 )

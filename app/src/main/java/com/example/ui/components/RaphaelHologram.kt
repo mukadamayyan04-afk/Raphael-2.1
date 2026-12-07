@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.example.data.model.HologramState
+import com.example.data.model.RaphaelMood
 import com.example.ui.theme.AmberAccent
 import com.example.ui.theme.EnergyOrange
 import com.example.ui.theme.ErrorRed
@@ -53,6 +54,7 @@ fun RaphaelHologram(
     highDetail: Boolean = true,
     showParticles: Boolean = true,
     size: Dp = 220.dp,
+    mood: RaphaelMood = RaphaelMood.NEUTRAL,
     modifier: Modifier = Modifier,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "raphael_hologram")
@@ -108,17 +110,20 @@ fun RaphaelHologram(
         }
     }
 
-    val coreColor = when (state) {
-        HologramState.ERROR -> ErrorRed
-        HologramState.EXECUTING -> AmberAccent
+    val coreColor = when {
+        state == HologramState.ERROR -> ErrorRed
+        state == HologramState.EXECUTING -> AmberAccent
+        mood == RaphaelMood.CONCERNED -> EnergyOrange
+        mood == RaphaelMood.CALM || mood == RaphaelMood.EMPATHETIC -> Color(0xFFFFCA62)
         else -> PrimaryGold
     }
-    val secondaryColor = when (state) {
-        HologramState.ERROR -> EnergyOrange
-        HologramState.SPEAKING -> Color(0xFFFFDDAF)
+    val secondaryColor = when {
+        state == HologramState.ERROR -> EnergyOrange
+        state == HologramState.SPEAKING -> Color(0xFFFFDDAF)
+        mood == RaphaelMood.EXCITED || mood == RaphaelMood.CREATIVE -> Color(0xFFFFCC4D)
         else -> AmberAccent
     }
-    val speedMultiplier = when (state) {
+    val baseSpeed = when (state) {
         HologramState.IDLE -> 1.0f
         HologramState.LISTENING -> 1.4f + smoothedAmp * 1.2f
         HologramState.THINKING -> 2.4f
@@ -126,6 +131,7 @@ fun RaphaelHologram(
         HologramState.EXECUTING -> 3.0f
         HologramState.ERROR -> 0.8f
     }
+    val speedMultiplier = (baseSpeed * mood.speedFactor).coerceIn(0.65f, 3.6f)
 
     Box(
         modifier = modifier.size(size),
@@ -136,13 +142,14 @@ fun RaphaelHologram(
             val cy = this.size.height / 2f
             val r = minOf(this.size.width, this.size.height) * 0.38f
 
+            val moodPulse = mood.pulseIntensity
             val dynamicBoost = when (state) {
                 HologramState.LISTENING -> 1f + smoothedAmp * 0.22f
                 HologramState.SPEAKING -> 1f + (0.08f + smoothedAmp * 0.18f) * (0.5f + 0.5f * sin(fastPhase * 3f))
-                HologramState.THINKING -> 1f + 0.08f * pulseWave
+                HologramState.THINKING -> 1f + 0.08f * pulseWave * moodPulse
                 HologramState.EXECUTING -> 1f + 0.12f * sin(fastPhase * 2f)
                 HologramState.ERROR -> 1f + 0.06f * sin(fastPhase * 4f)
-                HologramState.IDLE -> 1f + 0.03f * pulseWave
+                HologramState.IDLE -> 1f + 0.03f * pulseWave * moodPulse
             }
 
             // 1. Volumetric outer atmospheric halo

@@ -20,9 +20,14 @@ import com.example.data.apihub.ApiHealthMetrics
 import com.example.data.apihub.ApiHubEngine
 import com.example.data.apihub.ApiTestSuiteReport
 import com.example.data.intelligence.EmotionalIntelligenceEngine
+import com.example.data.intelligence.LanguageEngine
+import com.example.data.intelligence.LanguageResolution
+import com.example.data.intelligence.MoodEngine
 import com.example.data.intelligence.PersonalityEngine
+import com.example.data.intelligence.ThinkingEngine
 import com.example.data.local.LocalGuestStore
 import com.example.data.model.ActivityLog
+import com.example.data.model.AddressingStyle
 import com.example.data.model.AgentRun
 import com.example.data.model.AgentType
 import com.example.data.model.AiProviderType
@@ -33,15 +38,27 @@ import com.example.data.model.Conversation
 import com.example.data.model.CustomPrompt
 import com.example.data.model.DeviceDiagnostics
 import com.example.data.model.EmotionAnalysisResult
+import com.example.data.model.EmpathyLevel
+import com.example.data.model.FormalityLevel
 import com.example.data.model.HologramState
+import com.example.data.model.HumorLevel
 import com.example.data.model.HumorPreference
+import com.example.data.model.LanguageMode
 import com.example.data.model.MemoryItem
 import com.example.data.model.OrchestratedTaskStatus
+import com.example.data.model.PersonalityPreset
 import com.example.data.model.PersonalityProfile
 import com.example.data.model.PluginConnection
+import com.example.data.model.ProactivityLevel
 import com.example.data.model.ProviderTelemetry
+import com.example.data.model.RaphaelMood
 import com.example.data.model.ResponseLength
+import com.example.data.model.SavedPersonalityProfile
+import com.example.data.model.ScriptPreference
 import com.example.data.model.TaskItem
+import com.example.data.model.ThinkingMode
+import com.example.data.model.ThinkingResolution
+import com.example.data.model.ToneStyle
 import com.example.data.model.UiState
 import com.example.data.model.VoiceLanguage
 import com.example.data.orchestrator.ContinuousObjectiveState
@@ -110,6 +127,9 @@ class RaphaelViewModel(
     val orchestrator: RaphaelOrchestrator,
     val voiceController: VoiceController,
     val androidController: AndroidActionController,
+    private val thinkingEngine: ThinkingEngine = ThinkingEngine(),
+    private val moodEngine: MoodEngine = MoodEngine(),
+    private val languageEngine: LanguageEngine = LanguageEngine(),
 ) : ViewModel() {
 
     val settings: StateFlow<RaphaelSettings> = preferences.settingsFlow
@@ -130,6 +150,7 @@ class RaphaelViewModel(
     val voiceAmplitude: StateFlow<Float> = voiceController.voiceAmplitude
     val partialTranscript: StateFlow<String> = voiceController.partialTranscript
     val femaleVoices: StateFlow<List<String>> = voiceController.availableFemaleVoices
+    val allVoices: StateFlow<List<String>> = voiceController.availableVoices
     val capturedNotifications: StateFlow<List<CapturedNotification>> =
         RaphaelNotificationListenerService.capturedNotifications
 
@@ -156,6 +177,15 @@ class RaphaelViewModel(
 
     private val _currentEmotionAnalysis = MutableStateFlow(EmotionAnalysisResult())
     val currentEmotionAnalysis: StateFlow<EmotionAnalysisResult> = _currentEmotionAnalysis.asStateFlow()
+
+    private val _currentMood = MutableStateFlow(RaphaelMood.NEUTRAL)
+    val currentMood: StateFlow<RaphaelMood> = _currentMood.asStateFlow()
+
+    private val _lastThinkingResolution = MutableStateFlow<ThinkingResolution?>(null)
+    val lastThinkingResolution: StateFlow<ThinkingResolution?> = _lastThinkingResolution.asStateFlow()
+
+    private val _lastLanguageResolution = MutableStateFlow<LanguageResolution?>(null)
+    val lastLanguageResolution: StateFlow<LanguageResolution?> = _lastLanguageResolution.asStateFlow()
 
     private val _permissionSnapshot = MutableStateFlow(androidController.getPermissionSnapshot())
     val permissionSnapshot: StateFlow<PermissionStatusSnapshot> = _permissionSnapshot.asStateFlow()
@@ -333,6 +363,9 @@ class RaphaelViewModel(
         viewModelScope.launch {
             preferences.settingsFlow.collect { s ->
                 apiHubEngine.syncCredentialState(s.apiCredentials)
+                if (!s.autoMoodEnabled) {
+                    _currentMood.value = s.manualMood
+                }
             }
         }
         viewModelScope.launch {
@@ -469,7 +502,12 @@ class RaphaelViewModel(
         }
     }
 
-    private fun buildSystemInstruction(emotionAnalysis: EmotionAnalysisResult? = null): String {
+    private fun buildSystemInstruction(
+        emotionAnalysis: EmotionAnalysisResult? = null,
+        mood: RaphaelMood = _currentMood.value,
+        thinkingResolution: ThinkingResolution? = _lastThinkingResolution.value,
+        languageResolution: LanguageResolution? = _lastLanguageResolution.value,
+    ): String {
         val currentSettings = settings.value
         val activePrompts = (customPromptsState.value as? UiState.Success)?.data
             ?.filter { it.active }
@@ -483,6 +521,9 @@ class RaphaelViewModel(
             pinnedMemories = pinnedMemories,
             activePrompts = activePrompts,
             emotionAnalysis = emotionAnalysis,
+            mood = mood,
+            thinkingResolution = thinkingResolution,
+            languageResolution = languageResolution,
         )
     }
 
@@ -540,186 +581,237 @@ class RaphaelViewModel(
         if (prompt.isEmpty() && attachment == null) return
 
         val effectivePrompt = prompt.ifEmpty { "Analyze the attached ${attachment?.type ?: "file"}." }
+        val dedupKey = "${_activeConversationId.value.orEmpty()}|$effectivePrompt|${attachment != null}"
+        if (aiEngine.isDuplicateInFlight(dedupKey)) {
+            return
+        }
+
         _chatError.value = null
         _pendingAttachment.value = null
         activeStreamJob?.cancel()
 
         activeStreamJob = viewModelScope.launch {
-            val currentSettings = settings.value
-            val historySnapshot = (messagesState.value as? UiState.Success)?.data.orEmpty()
+            try {
+                val currentSettings = settings.value
+                val historySnapshot = (messagesState.value as? UiState.Success)?.data.orEmpty()
 
-            // Run Emotional Intelligence analysis (uncertain & non-diagnostic, never saved to memory automatically)
-            val eiResult = if (currentSettings.eiEnabled) {
-                eiEngine.analyzeMessage(
-                    message = effectivePrompt,
-                    recentHistory = historySnapshot,
-                    voiceAmplitude = voiceAmplitude.value,
-                    explicitMoodCheckIn = if (currentSettings.eiMoodCheckInEnabled) currentSettings.lastMoodCheckIn else null,
-                )
-            } else {
-                EmotionAnalysisResult()
-            }
-            _currentEmotionAnalysis.value = eiResult
-
-            val sysInstruction = buildSystemInstruction(eiResult)
-
-            val convId = _activeConversationId.value ?: run {
-                val newId = if (isGuestSession) {
-                    localGuestStore.createConversation(
-                        uid = currentUserId,
-                        title = effectivePrompt.take(54),
-                        providerUsed = currentSettings.selectedProvider.displayName,
+                // 1. User Emotional Intelligence & Curiosity cue analysis (uncertain, non-diagnostic)
+                val eiResult = if (currentSettings.eiEnabled) {
+                    eiEngine.analyzeMessage(
+                        message = effectivePrompt,
+                        recentHistory = historySnapshot,
+                        voiceAmplitude = voiceAmplitude.value,
+                        explicitMoodCheckIn = if (currentSettings.eiMoodCheckInEnabled) currentSettings.lastMoodCheckIn else null,
                     )
                 } else {
-                    repository.createConversation(
-                        uid = currentUserId,
-                        title = effectivePrompt.take(54),
-                        providerUsed = currentSettings.selectedProvider.displayName,
-                    ).getOrElse { err ->
-                        _chatError.value = err.localizedMessage ?: "Failed to create conversation"
-                        return@launch
-                    }
+                    EmotionAnalysisResult()
                 }
-                _activeConversationId.value = newId
-                newId
-            }
+                _currentEmotionAnalysis.value = eiResult
 
-            val modelId = when (currentSettings.selectedProvider) {
-                AiProviderType.GEMINI -> currentSettings.geminiModel
-                AiProviderType.OPENAI -> currentSettings.openAiModel
-                AiProviderType.OPENROUTER -> currentSettings.openRouterModel
-            }
-
-            persistMessage(
-                conversationId = convId,
-                role = "user",
-                content = effectivePrompt,
-                providerName = currentSettings.selectedProvider.displayName,
-                modelName = modelId,
-                attachmentLabel = attachment?.label,
-                attachmentType = attachment?.type,
-            )
-
-            // Check Multi-Command / Tool-Router plan when no image attachment is active
-            val parser = MultiCommandParser(
-                disabledApiIds = currentSettings.disabledApiIds,
-                configuredApiIds = currentSettings.apiCredentials.keys,
-            )
-            val plan = if (attachment?.bitmap == null) {
-                parser.parseToPlan(
-                    planId = "plan_${UUID.randomUUID().toString().take(8)}",
-                    rawPrompt = effectivePrompt,
-                    maxConcurrency = currentSettings.maxConcurrentTasks,
+                // 2. Language detection & script resolution (supports mid-conversation switching & Roman Hinglish)
+                val langResolution = languageEngine.resolveLanguage(
+                    mode = currentSettings.languageMode,
+                    scriptPreference = currentSettings.scriptPreference,
+                    customLanguageName = currentSettings.customLanguageName,
+                    userMessage = effectivePrompt,
+                    fallbackVoiceLanguage = currentSettings.voiceLanguage,
                 )
-            } else null
+                _lastLanguageResolution.value = langResolution
 
-            val shouldOrchestrate = plan != null &&
-                (plan.isMultiCommand || plan.tasks.firstOrNull()?.targetApiId != null)
+                // 3. Parse multi-command / API routing plan
+                val parser = MultiCommandParser(
+                    disabledApiIds = currentSettings.disabledApiIds,
+                    configuredApiIds = currentSettings.apiCredentials.keys,
+                )
+                val plan = if (attachment?.bitmap == null) {
+                    parser.parseToPlan(
+                        planId = "plan_${UUID.randomUUID().toString().take(8)}",
+                        rawPrompt = effectivePrompt,
+                        maxConcurrency = currentSettings.maxConcurrentTasks,
+                    )
+                } else null
 
-            if (shouldOrchestrate && plan != null) {
-                activeOrchestrationConvId = convId
-                _isExecuting.value = true
-                try {
-                    val finishedPlan = orchestrator.executeMultiCommandPlan(
-                        plan = plan,
-                        scope = viewModelScope,
-                        settings = currentSettings,
-                        systemInstruction = sysInstruction,
-                        attachedDocumentText = attachment?.documentText,
-                        onCreateTaskRecord = { tTitle, tNotes ->
-                            if (isGuestSession) {
-                                localGuestStore.createTask(currentUserId, tTitle, tNotes, "MEDIUM", 0L, false)
-                            } else {
-                                repository.createTask(currentUserId, tTitle, tNotes, "MEDIUM", 0L, false)
-                            }
-                        },
-                        onLogActivity = { cat, title, detail, status ->
-                            recordActivity(cat, title, detail, status)
-                        },
-                    )
-                    val report = orchestrator.formatAggregatedReport(finishedPlan)
-                    orchestrator.parallelEngine.setAggregatedSummary(report)
-                    persistMessage(
-                        conversationId = convId,
-                        role = "model",
-                        content = report,
-                        providerName = "${currentSettings.selectedProvider.displayName} • Orchestrator",
-                        modelName = modelId,
-                        failed = finishedPlan.failedCount == finishedPlan.totalCount && finishedPlan.totalCount > 0,
-                    )
-                    if (speakResponse || currentSettings.autoSpeakResponses) {
-                        speakText(report)
+                val shouldOrchestrate = plan != null &&
+                    (plan.isMultiCommand || plan.tasks.firstOrNull()?.targetApiId != null)
+
+                // 4. Adaptive Fast/Balanced/Deep Thinking resolution
+                val thinkingRes = thinkingEngine.resolveThinking(
+                    requestedMode = currentSettings.thinkingMode,
+                    prompt = effectivePrompt,
+                    configuredGeminiModel = currentSettings.geminiModel,
+                    hasAttachment = attachment != null,
+                    isMultiCommand = shouldOrchestrate,
+                )
+                _lastThinkingResolution.value = thinkingRes
+
+                // 5. Dynamic deterministic Mood resolution (13 expressive states)
+                val resolvedMood = moodEngine.resolveMood(
+                    autoMoodEnabled = currentSettings.autoMoodEnabled,
+                    manualMood = currentSettings.manualMood,
+                    currentMood = _currentMood.value,
+                    prompt = effectivePrompt,
+                    emotionAnalysis = eiResult,
+                    resolvedThinking = thinkingRes.resolvedMode,
+                    preset = currentSettings.personalityPreset,
+                )
+                _currentMood.value = resolvedMood
+
+                val sysInstruction = buildSystemInstruction(
+                    emotionAnalysis = eiResult,
+                    mood = resolvedMood,
+                    thinkingResolution = thinkingRes,
+                    languageResolution = langResolution,
+                )
+
+                val convId = _activeConversationId.value ?: run {
+                    val newId = if (isGuestSession) {
+                        localGuestStore.createConversation(
+                            uid = currentUserId,
+                            title = effectivePrompt.take(54),
+                            providerUsed = currentSettings.selectedProvider.displayName,
+                        )
+                    } else {
+                        repository.createConversation(
+                            uid = currentUserId,
+                            title = effectivePrompt.take(54),
+                            providerUsed = currentSettings.selectedProvider.displayName,
+                        ).getOrElse { err ->
+                            _chatError.value = err.localizedMessage ?: "Failed to create conversation"
+                            return@launch
+                        }
                     }
-                } finally {
-                    _isExecuting.value = false
-                }
-                return@launch
-            }
-
-            // Standard streaming chat response
-            _isThinking.value = true
-            _streamingText.value = ""
-
-            var finalContent = ""
-            var usedProvider = currentSettings.selectedProvider
-            var usedModel = modelId
-
-            try {
-                aiEngine.streamChatResponse(
-                    promptText = effectivePrompt,
-                    history = historySnapshot,
-                    attachedImage = attachment?.bitmap,
-                    attachedDocumentText = attachment?.documentText,
-                    systemInstruction = sysInstruction,
-                    settings = currentSettings,
-                ).collect { event ->
-                    _isThinking.value = false
-                    _streamingText.value = event.accumulatedText
-                    finalContent = event.accumulatedText
-                    usedProvider = event.providerUsed
-                    usedModel = event.modelUsed
+                    _activeConversationId.value = newId
+                    newId
                 }
 
-                _isThinking.value = false
-                _streamingText.value = null
-
-                if (finalContent.isNotBlank()) {
-                    persistMessage(
-                        conversationId = convId,
-                        role = "model",
-                        content = finalContent,
-                        providerName = usedProvider.displayName,
-                        modelName = usedModel,
-                    )
-                    recordActivity(
-                        "AI_REQUEST",
-                        "${usedProvider.displayName} response",
-                        "Model: $usedModel (${finalContent.length} chars)",
-                        "SUCCESS",
-                    )
-                    if (speakResponse || currentSettings.autoSpeakResponses) {
-                        speakText(finalContent)
-                    }
+                val modelId = when (currentSettings.selectedProvider) {
+                    AiProviderType.GEMINI -> thinkingRes.recommendedGeminiModel
+                    AiProviderType.OPENAI -> currentSettings.openAiModel
+                    AiProviderType.OPENROUTER -> currentSettings.openRouterModel
                 }
-            } catch (e: CancellationException) {
-                _isThinking.value = false
-                _streamingText.value = null
-                throw e
-            } catch (e: Exception) {
-                _isThinking.value = false
-                _streamingText.value = null
-                val errMsg = e.localizedMessage ?: "AI request failed."
-                _chatError.value = errMsg
+
                 persistMessage(
                     conversationId = convId,
-                    role = "model",
-                    content = "Request failed: $errMsg",
-                    providerName = usedProvider.displayName,
-                    modelName = usedModel,
-                    failed = true,
-                    errorMessage = errMsg,
+                    role = "user",
+                    content = effectivePrompt,
+                    providerName = currentSettings.selectedProvider.displayName,
+                    modelName = modelId,
+                    attachmentLabel = attachment?.label,
+                    attachmentType = attachment?.type,
                 )
-                recordActivity("ERROR", "AI generation failed", errMsg, "FAILED")
+
+                val allowOrchestrationFlow = shouldOrchestrate &&
+                    !(thinkingRes.skipUnnecessaryTools && plan?.isMultiCommand == false && plan.tasks.firstOrNull()?.targetApiId == null)
+
+                if (allowOrchestrationFlow && plan != null) {
+                    activeOrchestrationConvId = convId
+                    _isExecuting.value = true
+                    try {
+                        val finishedPlan = orchestrator.executeMultiCommandPlan(
+                            plan = plan,
+                            scope = viewModelScope,
+                            settings = currentSettings,
+                            systemInstruction = sysInstruction,
+                            attachedDocumentText = attachment?.documentText,
+                            onCreateTaskRecord = { tTitle, tNotes ->
+                                if (isGuestSession) {
+                                    localGuestStore.createTask(currentUserId, tTitle, tNotes, "MEDIUM", 0L, false)
+                                } else {
+                                    repository.createTask(currentUserId, tTitle, tNotes, "MEDIUM", 0L, false)
+                                }
+                            },
+                            onLogActivity = { cat, title, detail, status ->
+                                recordActivity(cat, title, detail, status)
+                            },
+                        )
+                        val report = orchestrator.formatAggregatedReport(finishedPlan)
+                        orchestrator.parallelEngine.setAggregatedSummary(report)
+                        persistMessage(
+                            conversationId = convId,
+                            role = "model",
+                            content = report,
+                            providerName = "${currentSettings.selectedProvider.displayName} • Orchestrator",
+                            modelName = modelId,
+                            failed = finishedPlan.failedCount == finishedPlan.totalCount && finishedPlan.totalCount > 0,
+                        )
+                        if (speakResponse || currentSettings.autoSpeakResponses) {
+                            speakText(report, langResolution.voiceLanguage)
+                        }
+                    } finally {
+                        _isExecuting.value = false
+                    }
+                    return@launch
+                }
+
+                // Standard streaming chat response with ThinkingMode & safe TTL response cache
+                _isThinking.value = true
+                _streamingText.value = ""
+
+                var finalContent = ""
+                var usedProvider = currentSettings.selectedProvider
+                var usedModel = modelId
+
+                try {
+                    aiEngine.streamChatResponse(
+                        promptText = effectivePrompt,
+                        history = historySnapshot,
+                        attachedImage = attachment?.bitmap,
+                        attachedDocumentText = attachment?.documentText,
+                        systemInstruction = sysInstruction,
+                        settings = currentSettings,
+                        thinkingResolution = thinkingRes,
+                        allowSafeCache = historySnapshot.isEmpty() && !speakResponse,
+                    ).collect { event ->
+                        _isThinking.value = false
+                        _streamingText.value = event.accumulatedText
+                        finalContent = event.accumulatedText
+                        usedProvider = event.providerUsed
+                        usedModel = event.modelUsed
+                    }
+
+                    _isThinking.value = false
+                    _streamingText.value = null
+
+                    if (finalContent.isNotBlank()) {
+                        persistMessage(
+                            conversationId = convId,
+                            role = "model",
+                            content = finalContent,
+                            providerName = usedProvider.displayName,
+                            modelName = usedModel,
+                        )
+                        recordActivity(
+                            "AI_REQUEST",
+                            "${usedProvider.displayName} (${thinkingRes.resolvedMode.label})",
+                            "Model: $usedModel • Mood: ${resolvedMood.label} (${finalContent.length} chars)",
+                            "SUCCESS",
+                        )
+                        if (speakResponse || currentSettings.autoSpeakResponses) {
+                            speakText(finalContent, langResolution.voiceLanguage)
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    _isThinking.value = false
+                    _streamingText.value = null
+                    throw e
+                } catch (e: Exception) {
+                    _isThinking.value = false
+                    _streamingText.value = null
+                    val errMsg = e.localizedMessage ?: "AI request failed."
+                    _chatError.value = errMsg
+                    persistMessage(
+                        conversationId = convId,
+                        role = "model",
+                        content = "Request failed: $errMsg",
+                        providerName = usedProvider.displayName,
+                        modelName = usedModel,
+                        failed = true,
+                        errorMessage = errMsg,
+                    )
+                    recordActivity("ERROR", "AI generation failed", errMsg, "FAILED")
+                }
+            } finally {
+                aiEngine.clearInFlight(dedupKey)
             }
         }
     }
@@ -910,14 +1002,16 @@ class RaphaelViewModel(
 
     fun stopVoiceDictation() = voiceController.stopListening()
 
-    fun speakText(text: String) {
+    fun speakText(text: String, overrideLanguage: VoiceLanguage? = null) {
         val s = settings.value
+        val lang = overrideLanguage ?: _lastLanguageResolution.value?.voiceLanguage ?: s.voiceLanguage
         voiceController.speak(
             text = text,
-            language = s.voiceLanguage,
+            language = lang,
             preferFemale = s.preferFemaleVoice,
             speechRate = s.ttsSpeechRate,
             pitch = s.ttsPitch,
+            selectedVoiceName = s.selectedVoiceName,
         )
     }
 
@@ -1224,6 +1318,21 @@ class RaphaelViewModel(
         }
     }
 
+    fun editMemory(memory: MemoryItem, newCategory: String, newContent: String, pinned: Boolean) {
+        val clean = newContent.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch {
+            if (isGuestSession) {
+                localGuestStore.updateMemory(memory.id, newCategory, clean, pinned)
+                _notice.value = OptimisticNotice("Memory updated.")
+            } else {
+                repository.updateMemory(currentUserId, memory.id, newCategory, clean, pinned)
+                    .onSuccess { _notice.value = OptimisticNotice("Memory updated.") }
+                    .onFailure { _notice.value = OptimisticNotice(it.localizedMessage ?: "Failed to update memory", isError = true) }
+            }
+        }
+    }
+
     fun toggleMemoryPinned(memory: MemoryItem) {
         val next = !memory.pinned
         _optimisticMemoryPinned.value = _optimisticMemoryPinned.value + (memory.id to next)
@@ -1526,6 +1635,141 @@ class RaphaelViewModel(
     }
     fun updatePersonality(profile: PersonalityProfile, length: ResponseLength, humor: HumorPreference) {
         viewModelScope.launch { preferences.updatePersonality(profile, length, humor) }
+    }
+    fun updateThinkingAndMood(thinkingMode: ThinkingMode, autoMoodEnabled: Boolean, manualMood: RaphaelMood) {
+        viewModelScope.launch {
+            preferences.updateThinkingAndMood(thinkingMode, autoMoodEnabled, manualMood)
+            if (!autoMoodEnabled) _currentMood.value = manualMood
+        }
+    }
+    fun updatePersonalityStudio(
+        preset: PersonalityPreset,
+        toneStyle: ToneStyle,
+        humorLevel: HumorLevel,
+        formalityLevel: FormalityLevel,
+        responseLength: ResponseLength,
+        proactivityLevel: ProactivityLevel,
+        empathyLevel: EmpathyLevel,
+        addressingStyle: AddressingStyle,
+        customAddressingTitle: String,
+        languageMode: LanguageMode,
+        customLanguageName: String,
+        scriptPreference: ScriptPreference,
+        customInstructions: String,
+    ) {
+        viewModelScope.launch {
+            preferences.updatePersonalityStudio(
+                preset = preset,
+                toneStyle = toneStyle,
+                humorLevel = humorLevel,
+                formalityLevel = formalityLevel,
+                responseLength = responseLength,
+                proactivityLevel = proactivityLevel,
+                empathyLevel = empathyLevel,
+                addressingStyle = addressingStyle,
+                customAddressingTitle = customAddressingTitle,
+                languageMode = languageMode,
+                customLanguageName = customLanguageName,
+                scriptPreference = scriptPreference,
+                customInstructions = customInstructions,
+            )
+            _notice.value = OptimisticNotice("Personality & Studio preferences saved.")
+        }
+    }
+    fun updateSelectedVoice(voiceName: String) {
+        viewModelScope.launch { preferences.saveVoiceSelection(voiceName) }
+    }
+    fun generateStudioPreview(draftSettings: RaphaelSettings, samplePrompt: String, mood: RaphaelMood): String {
+        return personalityEngine.generatePreviewConversation(draftSettings, samplePrompt, mood)
+    }
+    fun saveProfileFromCurrent(name: String, makeDefault: Boolean = false) {
+        val cleanName = name.trim().ifBlank { "Custom Profile" }
+        val s = settings.value
+        val newId = "prof_${UUID.randomUUID().toString().take(8)}"
+        val created = SavedPersonalityProfile(
+            id = newId,
+            name = cleanName,
+            isDefault = makeDefault,
+            preset = s.personalityPreset,
+            toneStyle = s.toneStyle,
+            humorLevel = s.humorLevel,
+            formalityLevel = s.formalityLevel,
+            responseLength = s.responseLength,
+            proactivityLevel = s.proactivityLevel,
+            empathyLevel = s.empathyLevel,
+            addressingStyle = s.addressingStyle,
+            customAddressingTitle = s.customAddressingTitle,
+            thinkingMode = s.thinkingMode,
+            autoMoodEnabled = s.autoMoodEnabled,
+            manualMood = s.manualMood,
+            languageMode = s.languageMode,
+            customLanguageName = s.customLanguageName,
+            scriptPreference = s.scriptPreference,
+            customInstructions = s.customInstructions,
+        )
+        val updatedList = s.savedProfiles.map {
+            if (makeDefault) it.copy(isDefault = false) else it
+        } + created
+        val defaultId = if (makeDefault) newId else s.defaultProfileId
+        viewModelScope.launch {
+            preferences.savePersonalityProfiles(updatedList, newId, defaultId)
+            _notice.value = OptimisticNotice("Saved personality profile '$cleanName'.")
+        }
+    }
+    fun renameProfile(profileId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        val s = settings.value
+        val updated = s.savedProfiles.map { if (it.id == profileId) it.copy(name = clean) else it }
+        viewModelScope.launch { preferences.savePersonalityProfiles(updated, s.activeProfileId, s.defaultProfileId) }
+    }
+    fun duplicateProfile(profile: SavedPersonalityProfile) {
+        val s = settings.value
+        val copyId = "prof_${UUID.randomUUID().toString().take(8)}"
+        val duplicated = profile.copy(id = copyId, name = "${profile.name} (Copy)", isDefault = false)
+        viewModelScope.launch {
+            preferences.savePersonalityProfiles(s.savedProfiles + duplicated, s.activeProfileId, s.defaultProfileId)
+            _notice.value = OptimisticNotice("Duplicated '${profile.name}'.")
+        }
+    }
+    fun deleteProfile(profileId: String) {
+        val s = settings.value
+        val updated = s.savedProfiles.filterNot { it.id == profileId }
+        val nextActive = if (s.activeProfileId == profileId) "" else s.activeProfileId
+        val nextDefault = if (s.defaultProfileId == profileId) "" else s.defaultProfileId
+        viewModelScope.launch {
+            preferences.savePersonalityProfiles(updated, nextActive, nextDefault)
+            _notice.value = OptimisticNotice("Deleted personality profile.")
+        }
+    }
+    fun activateProfile(profile: SavedPersonalityProfile) {
+        viewModelScope.launch {
+            preferences.applySavedProfile(profile)
+            if (!profile.autoMoodEnabled) _currentMood.value = profile.manualMood
+            _notice.value = OptimisticNotice("Activated '${profile.name}'.")
+        }
+    }
+    fun deactivateCustomProfile() {
+        val s = settings.value
+        viewModelScope.launch {
+            preferences.savePersonalityProfiles(s.savedProfiles, "", s.defaultProfileId)
+            _notice.value = OptimisticNotice("Custom profile deactivated.")
+        }
+    }
+    fun setDefaultProfile(profileId: String) {
+        val s = settings.value
+        val updated = s.savedProfiles.map { it.copy(isDefault = it.id == profileId) }
+        viewModelScope.launch {
+            preferences.savePersonalityProfiles(updated, s.activeProfileId, profileId)
+            _notice.value = OptimisticNotice("Default profile updated.")
+        }
+    }
+    fun resetPersonalityToDefaults() {
+        viewModelScope.launch {
+            preferences.resetPersonalityToDefault()
+            _currentMood.value = RaphaelMood.NEUTRAL
+            _notice.value = OptimisticNotice("Personality & Mood Studio reset to defaults (Ji Boss).")
+        }
     }
     fun updateOrchestratorControls(maxConcurrency: Int, continuousEnabled: Boolean) {
         viewModelScope.launch { preferences.updateOrchestratorControls(maxConcurrency, continuousEnabled) }

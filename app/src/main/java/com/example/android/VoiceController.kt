@@ -40,6 +40,9 @@ class VoiceController(context: Context) {
     private val _availableFemaleVoices = MutableStateFlow<List<String>>(emptyList())
     val availableFemaleVoices: StateFlow<List<String>> = _availableFemaleVoices.asStateFlow()
 
+    private val _availableVoices = MutableStateFlow<List<String>>(emptyList())
+    val availableVoices: StateFlow<List<String>> = _availableVoices.asStateFlow()
+
     private val _voiceError = MutableStateFlow<String?>(null)
     val voiceError: StateFlow<String?> = _voiceError.asStateFlow()
 
@@ -69,6 +72,14 @@ class VoiceController(context: Context) {
                             _voiceAmplitude.value = 0f
                         }
                     })
+                    val allVoices = tts?.voices
+                        ?.sortedBy { it.locale.toLanguageTag() }
+                        ?.map { "${it.locale.toLanguageTag()} • ${it.name}" }
+                        ?.distinct()
+                        ?.take(20)
+                        ?: emptyList()
+                    _availableVoices.value = allVoices
+
                     val femaleNames = tts?.voices
                         ?.filter { voice ->
                             val n = voice.name.lowercase()
@@ -206,10 +217,14 @@ class VoiceController(context: Context) {
         preferFemale: Boolean,
         speechRate: Float,
         pitch: Float,
+        selectedVoiceName: String = "",
     ) {
         val cleanText = text
             .replace(Regex("```[\\s\\S]*?```"), " code block omitted. ")
             .replace(Regex("[*#`_]"), "")
+            .replace("—", ", ")
+            .replace("...", ", ")
+            .replace("\n\n", ". ")
             .trim()
             .take(3500)
         if (cleanText.isBlank()) return
@@ -218,7 +233,13 @@ class VoiceController(context: Context) {
 
         val locale = Locale.forLanguageTag(language.localeTag)
         engine.language = locale
-        if (preferFemale) {
+        val explicitVoice = selectedVoiceName.takeIf { it.isNotBlank() }?.let { chosen ->
+            val rawName = chosen.substringAfter(" • ", chosen).trim()
+            engine.voices?.firstOrNull { it.name == rawName || "${it.locale.toLanguageTag()} • ${it.name}" == chosen }
+        }
+        if (explicitVoice != null) {
+            engine.voice = explicitVoice
+        } else if (preferFemale) {
             val femaleVoice = engine.voices?.firstOrNull { voice ->
                 val name = voice.name.lowercase()
                 voice.locale.language == locale.language &&

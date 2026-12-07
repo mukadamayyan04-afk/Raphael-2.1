@@ -51,7 +51,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.compose.foundation.horizontalScroll
 import com.example.data.model.HologramState
+import com.example.data.model.RaphaelMood
 import com.example.data.model.VoiceLanguage
 import com.example.data.prefs.RaphaelSettings
 import com.example.ui.components.RaphaelHologram
@@ -72,11 +74,14 @@ fun VoiceAssistantScreen(
     isSpeaking: Boolean,
     partialTranscript: String,
     femaleVoices: List<String>,
+    allVoices: List<String> = emptyList(),
+    currentMood: RaphaelMood = RaphaelMood.NEUTRAL,
     settings: RaphaelSettings,
     onStartListening: () -> Unit,
     onStopListening: () -> Unit,
     onSpeakSample: (String) -> Unit,
     onStopSpeaking: () -> Unit,
+    onSelectVoice: (String) -> Unit = {},
     onUpdateVoiceSettings: (VoiceLanguage, Boolean, Float, Float, Boolean, String, Boolean) -> Unit,
 ) {
     val context = LocalContext.current
@@ -111,6 +116,7 @@ fun VoiceAssistantScreen(
             highDetail = settings.hologramHighDetail,
             showParticles = settings.hologramShowParticles,
             size = 220.dp,
+            mood = currentMood,
         )
 
         // Live Voice Waveform
@@ -193,14 +199,17 @@ fun VoiceAssistantScreen(
             OutlinedButton(
                 onClick = {
                     if (isSpeaking) onStopSpeaking()
-                    else onSpeakSample(
-                        when (settings.voiceLanguage) {
-                            VoiceLanguage.ENGLISH -> "RAPHAEL voice systems online and calibrated."
-                            VoiceLanguage.HINDI -> "RAPHAEL voice systems online aur taiyaar hain."
-                            VoiceLanguage.MARATHI -> "RAPHAEL voice systems online aahet. Mi tumchi kay madat karu shakte?"
-                            VoiceLanguage.ROMAN_HINGLISH -> "RAPHAEL online hai. Boliye, main aapki kya madad kar sakti hoon?"
-                        }
-                    )
+                    else {
+                        val address = settings.addressingStyle.resolvePhrase(settings.customAddressingTitle)
+                        onSpeakSample(
+                            when (settings.voiceLanguage) {
+                                VoiceLanguage.ENGLISH -> "$address, RAPHAEL voice systems are online and ready."
+                                VoiceLanguage.HINDI -> "$address, RAPHAEL voice systems online aur taiyaar hain."
+                                VoiceLanguage.MARATHI -> "$address, RAPHAEL voice systems online aahet. Mi tumchi kay madat karu shakte?"
+                                VoiceLanguage.ROMAN_HINGLISH -> "$address, RAPHAEL online hai. Boliye, main aapki kya madad kar sakta hoon?"
+                            }
+                        )
+                    }
                 },
                 shape = RoundedCornerShape(26.dp),
                 modifier = Modifier.height(50.dp),
@@ -315,6 +324,68 @@ fun VoiceAssistantScreen(
                     },
                     colors = SwitchDefaults.colors(checkedThumbColor = OnPrimaryGold, checkedTrackColor = PrimaryGold),
                 )
+            }
+
+            Text("Speaking Speed (${settings.ttsSpeechRate}x)", style = MaterialTheme.typography.labelMedium, color = PrimaryGold)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0.8f to "Slow", 1.0f to "Normal", 1.2f to "Brisk", 1.4f to "Fast").forEach { (rateVal, label) ->
+                    val sel = kotlin.math.abs(settings.ttsSpeechRate - rateVal) < 0.08f
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) PrimaryGold else BackgroundBlack)
+                            .border(1.dp, if (sel) PrimaryGold else BorderGraphite, RoundedCornerShape(10.dp))
+                            .clickable {
+                                onUpdateVoiceSettings(
+                                    settings.voiceLanguage,
+                                    settings.preferFemaleVoice,
+                                    rateVal,
+                                    settings.ttsPitch,
+                                    settings.autoSpeakResponses,
+                                    wakePhraseInput,
+                                    settings.wakePhraseDetectionEnabled,
+                                )
+                            }
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextPrimary)
+                    }
+                }
+            }
+
+            val voiceChoices = (allVoices.ifEmpty { femaleVoices })
+            if (voiceChoices.isNotEmpty()) {
+                Text("TTS Voice Option", style = MaterialTheme.typography.labelMedium, color = PrimaryGold)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (settings.selectedVoiceName.isBlank()) PrimaryGold else BackgroundBlack)
+                            .border(1.dp, BorderGraphite, RoundedCornerShape(10.dp))
+                            .clickable { onSelectVoice("") }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    ) {
+                        Text("Auto", style = MaterialTheme.typography.labelSmall, color = if (settings.selectedVoiceName.isBlank()) OnPrimaryGold else TextPrimary)
+                    }
+                    voiceChoices.take(10).forEach { vName ->
+                        val sel = settings.selectedVoiceName == vName
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (sel) PrimaryGold else BackgroundBlack)
+                                .border(1.dp, BorderGraphite, RoundedCornerShape(10.dp))
+                                .clickable { onSelectVoice(vName) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            Text(vName.take(26), style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextPrimary)
+                        }
+                    }
+                }
             }
         }
 

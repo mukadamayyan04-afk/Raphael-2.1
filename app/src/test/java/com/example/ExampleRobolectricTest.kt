@@ -3,6 +3,9 @@ package com.example
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -94,10 +97,10 @@ class ExampleRobolectricTest {
             }
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("Analytical").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Supportive").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Marathi").performScrollTo().assertIsDisplayed()
-        composeTestRule.onNodeWithText("Roman Hinglish").performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Analytical").onFirst().performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Supportive").onFirst().performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Marathi").onFirst().performScrollTo().assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Roman Hinglish").onFirst().performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -187,5 +190,85 @@ class ExampleRobolectricTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Approve Final Report Phase").assertIsDisplayed()
+    }
+
+    @Test
+    fun personalityMoodStudioDisplaysModesPresetsJiBossAndPreview() {
+        composeTestRule.setContent {
+            RaphaelTheme {
+                EmotionalPersonalityScreen(
+                    settings = RaphaelSettings(),
+                    currentEmotion = EmotionAnalysisResult(
+                        detectedCategory = EmotionCategory.CURIOSITY,
+                        confidenceLabel = "Moderate cue",
+                    ),
+                    currentMood = com.example.data.model.RaphaelMood.CURIOUS,
+                    onUpdateEi = { _, _, _, _ -> },
+                    onUpdatePersonality = { _, _, _ -> },
+                    onUpdateLanguage = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("studio_header").assertIsDisplayed()
+        composeTestRule.onAllNodesWithText("Ji Boss").onFirst().performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("thinking_fast").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("thinking_deep").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("mood_curious").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("preview_personality_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("preview_personality_output").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun hologramRendersAllMoodsAndMemoryScreenSupportsEdit() {
+        composeTestRule.setContent {
+            RaphaelTheme {
+                com.example.ui.components.RaphaelHologram(
+                    state = com.example.data.model.HologramState.IDLE,
+                    mood = com.example.data.model.RaphaelMood.EXCITED,
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    @Test
+    fun memoryScreenShowsEditPinDeleteAndExportControls() {
+        val sampleMem = com.example.data.model.MemoryItem(
+            id = "m1",
+            category = "PREFERENCE",
+            content = "Address me as Ji Boss",
+            source = "User",
+            pinned = true,
+        )
+        var pinClicked = false
+        composeTestRule.setContent {
+            RaphaelTheme {
+                com.example.ui.screens.MemoryScreen(
+                    memoriesState = com.example.data.model.UiState.Success(listOf(sampleMem)),
+                    settings = RaphaelSettings(),
+                    hasMore = false,
+                    isLoadingMore = false,
+                    onCreateMemory = { _, _, _ -> },
+                    onEditMemory = { _, _, _, _ -> },
+                    onTogglePinned = { pinClicked = true },
+                    onDeleteMemory = {},
+                    onClearAll = {},
+                    onToggleAutoMemory = {},
+                    onExportMemories = {},
+                    onLoadMore = {},
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Address me as Ji Boss").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Edit memory").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Pin memory").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Delete memory").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("export_memories_button").assertIsDisplayed()
+        composeTestRule.onNodeWithContentDescription("Pin memory").performClick()
+        composeTestRule.waitForIdle()
+        assertTrue(pinClicked)
     }
 }

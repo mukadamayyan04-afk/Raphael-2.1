@@ -520,6 +520,7 @@ fun MemoryScreen(
     hasMore: Boolean,
     isLoadingMore: Boolean,
     onCreateMemory: (String, String, Boolean) -> Unit,
+    onEditMemory: (MemoryItem, String, String, Boolean) -> Unit = { _, _, _, _ -> },
     onTogglePinned: (MemoryItem) -> Unit,
     onDeleteMemory: (String) -> Unit,
     onClearAll: () -> Unit,
@@ -529,6 +530,7 @@ fun MemoryScreen(
 ) {
     var search by remember { mutableStateOf("") }
     var showAdd by remember { mutableStateOf(false) }
+    var editingMemory by remember { mutableStateOf<MemoryItem?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json"),
@@ -625,6 +627,13 @@ fun MemoryScreen(
                                 )
                                 Spacer(Modifier.height(4.dp))
                                 Text(mem.content, style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
+                            }
+                            IconButton(onClick = { editingMemory = mem }) {
+                                Icon(
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Edit memory",
+                                    tint = TextSecondary,
+                                )
                             }
                             IconButton(onClick = { onTogglePinned(mem) }) {
                                 Icon(
@@ -726,6 +735,67 @@ fun MemoryScreen(
             },
             dismissButton = {
                 TextButton(onClick = { showAdd = false }) { Text("Cancel", color = TextSecondary) }
+            },
+        )
+    }
+
+    editingMemory?.let { target ->
+        var cat by remember(target.id) { mutableStateOf(target.category) }
+        var content by remember(target.id) { mutableStateOf(target.content) }
+        var pinned by remember(target.id) { mutableStateOf(target.pinned) }
+
+        AlertDialog(
+            onDismissRequest = { editingMemory = null },
+            containerColor = SurfaceGraphite,
+            title = { Text("Edit Memory", color = PrimaryGold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf("PREFERENCE", "CONTEXT", "FACT", "WORKFLOW").forEach { c ->
+                            val sel = cat == c
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) PrimaryGold else BackgroundBlack)
+                                    .clickable { cat = c }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                            ) {
+                                Text(c, style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextSecondary)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = content,
+                        onValueChange = { content = it },
+                        label = { Text("Memory statement") },
+                        minLines = 2,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = PrimaryGold,
+                            unfocusedBorderColor = BorderGraphite,
+                            focusedTextColor = TextPrimary,
+                            unfocusedTextColor = TextPrimary,
+                        ),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text("Pin to System Context", style = MaterialTheme.typography.bodySmall, color = TextPrimary)
+                        Switch(checked = pinned, onCheckedChange = { pinned = it })
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    if (content.isNotBlank()) {
+                        onEditMemory(target, cat, content, pinned)
+                        editingMemory = null
+                    }
+                }) { Text("Save", color = PrimaryGold) }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingMemory = null }) { Text("Cancel", color = TextSecondary) }
             },
         )
     }

@@ -69,197 +69,58 @@ fun EmotionalPersonalityScreen(
     onUpdateEi: (Boolean, Boolean, Boolean, String) -> Unit,
     onUpdatePersonality: (PersonalityProfile, ResponseLength, HumorPreference) -> Unit,
     onUpdateLanguage: (VoiceLanguage) -> Unit,
+    currentMood: com.example.data.model.RaphaelMood = com.example.data.model.RaphaelMood.NEUTRAL,
+    availableVoices: List<String> = emptyList(),
+    onUpdateThinkingAndMood: (com.example.data.model.ThinkingMode, Boolean, com.example.data.model.RaphaelMood) -> Unit = { _, _, _ -> },
+    onUpdatePersonalityStudio: (
+        com.example.data.model.PersonalityPreset,
+        com.example.data.model.ToneStyle,
+        com.example.data.model.HumorLevel,
+        com.example.data.model.FormalityLevel,
+        ResponseLength,
+        com.example.data.model.ProactivityLevel,
+        com.example.data.model.EmpathyLevel,
+        com.example.data.model.AddressingStyle,
+        String,
+        com.example.data.model.LanguageMode,
+        String,
+        com.example.data.model.ScriptPreference,
+        String,
+    ) -> Unit = { _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+    onSelectVoice: (String) -> Unit = {},
+    onUpdateSpeechRate: (Float) -> Unit = {},
+    onPreviewVoice: (String) -> Unit = {},
+    onSaveProfile: (String, Boolean) -> Unit = { _, _ -> },
+    onRenameProfile: (String, String) -> Unit = { _, _ -> },
+    onDuplicateProfile: (com.example.data.model.SavedPersonalityProfile) -> Unit = {},
+    onDeleteProfile: (String) -> Unit = {},
+    onActivateProfile: (com.example.data.model.SavedPersonalityProfile) -> Unit = {},
+    onDeactivateCustomProfile: () -> Unit = {},
+    onSetDefaultProfile: (String) -> Unit = {},
+    onResetToDefault: () -> Unit = {},
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(BackgroundBlack)
-            .verticalScroll(rememberScrollState())
-            .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
-        // Emotional Intelligence Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceGraphite)
-                .border(1.dp, BorderGraphite, RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("Emotional Intelligence Engine", style = MaterialTheme.typography.titleMedium, color = PrimaryGold)
-            Text(
-                text = "Analyzes conversational tone cues to adapt communication gently. Never diagnoses conditions, never claims certainty about inner feelings, and never stores emotional inferences into memory automatically.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Enable Tone Adaptation", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Switch(
-                    checked = settings.eiEnabled,
-                    onCheckedChange = {
-                        onUpdateEi(it, settings.eiShowTransparency, settings.eiMoodCheckInEnabled, settings.lastMoodCheckIn)
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = OnPrimaryGold, checkedTrackColor = PrimaryGold),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Show Tone Transparency Badge", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Switch(
-                    checked = settings.eiShowTransparency,
-                    onCheckedChange = {
-                        onUpdateEi(settings.eiEnabled, it, settings.eiMoodCheckInEnabled, settings.lastMoodCheckIn)
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = OnPrimaryGold, checkedTrackColor = PrimaryGold),
-                )
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("Optional Mood Check-In", style = MaterialTheme.typography.bodyMedium, color = TextPrimary)
-                Switch(
-                    checked = settings.eiMoodCheckInEnabled,
-                    onCheckedChange = {
-                        onUpdateEi(settings.eiEnabled, settings.eiShowTransparency, it, settings.lastMoodCheckIn)
-                    },
-                    colors = SwitchDefaults.colors(checkedThumbColor = OnPrimaryGold, checkedTrackColor = PrimaryGold),
-                )
-            }
-
-            if (settings.eiMoodCheckInEnabled) {
-                Text("Current Check-In Signal:", style = MaterialTheme.typography.labelSmall, color = PrimaryGold)
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    EmotionCategory.entries.forEach { cat ->
-                        val sel = settings.lastMoodCheckIn.equals(cat.label, ignoreCase = true)
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(if (sel) PrimaryGold else BackgroundBlack)
-                                .border(1.dp, if (sel) PrimaryGold else BorderGraphite, RoundedCornerShape(999.dp))
-                                .clickable {
-                                    onUpdateEi(settings.eiEnabled, settings.eiShowTransparency, true, cat.label)
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                        ) {
-                            Text(cat.label, style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextPrimary)
-                        }
-                    }
-                }
-            }
-
-            Text(
-                text = "Latest Cue: ${currentEmotion.detectedCategory.label} (${currentEmotion.confidenceLabel})",
-                style = MaterialTheme.typography.labelSmall,
-                color = AmberAccent,
-            )
-        }
-
-        // Personality Engine Card
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(SurfaceGraphite)
-                .border(1.dp, BorderGraphite, RoundedCornerShape(16.dp))
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Text("RAPHAEL Personality Profile", style = MaterialTheme.typography.titleMedium, color = PrimaryGold)
-            Text(
-                text = "Epistemic honesty always overrides flattery across all 5 personality profiles.",
-                style = MaterialTheme.typography.bodySmall,
-                color = TextSecondary,
-            )
-            PersonalityProfile.entries.forEach { profile ->
-                val sel = settings.personalityProfile == profile
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (sel) PrimaryContainer else BackgroundBlack)
-                        .border(1.dp, if (sel) PrimaryGold else BorderGraphite, RoundedCornerShape(12.dp))
-                        .clickable { onUpdatePersonality(profile, settings.responseLength, settings.humorPreference) }
-                        .padding(12.dp),
-                ) {
-                    Text(profile.label, style = MaterialTheme.typography.titleSmall, color = if (sel) PrimaryGold else TextPrimary)
-                    Text(profile.directive, style = MaterialTheme.typography.bodySmall, color = TextSecondary)
-                }
-            }
-
-            Text("Response Length", style = MaterialTheme.typography.labelMedium, color = PrimaryGold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                ResponseLength.entries.forEach { len ->
-                    val sel = settings.responseLength == len
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) PrimaryGold else BackgroundBlack)
-                            .border(1.dp, BorderGraphite, RoundedCornerShape(10.dp))
-                            .clickable { onUpdatePersonality(settings.personalityProfile, len, settings.humorPreference) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(len.label, style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextPrimary)
-                    }
-                }
-            }
-
-            Text("Humor Preference", style = MaterialTheme.typography.labelMedium, color = PrimaryGold)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                HumorPreference.entries.forEach { hum ->
-                    val sel = settings.humorPreference == hum
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) PrimaryGold else BackgroundBlack)
-                            .border(1.dp, BorderGraphite, RoundedCornerShape(10.dp))
-                            .clickable { onUpdatePersonality(settings.personalityProfile, settings.responseLength, hum) }
-                            .padding(vertical = 8.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(hum.label, style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextPrimary)
-                    }
-                }
-            }
-
-            Text("Assistant Language", style = MaterialTheme.typography.labelMedium, color = PrimaryGold)
-            Row(modifier = Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                VoiceLanguage.entries.forEach { lang ->
-                    val sel = settings.voiceLanguage == lang
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) PrimaryGold else BackgroundBlack)
-                            .border(1.dp, BorderGraphite, RoundedCornerShape(10.dp))
-                            .clickable { onUpdateLanguage(lang) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                    ) {
-                        Text(lang.label, style = MaterialTheme.typography.labelSmall, color = if (sel) OnPrimaryGold else TextPrimary)
-                    }
-                }
-            }
-        }
-    }
+    PersonalityMoodStudioScreen(
+        settings = settings,
+        currentEmotion = currentEmotion,
+        currentMood = currentMood,
+        availableVoices = availableVoices,
+        onUpdateEi = onUpdateEi,
+        onUpdatePersonality = onUpdatePersonality,
+        onUpdateLanguage = onUpdateLanguage,
+        onUpdateThinkingAndMood = onUpdateThinkingAndMood,
+        onUpdatePersonalityStudio = onUpdatePersonalityStudio,
+        onSelectVoice = onSelectVoice,
+        onUpdateSpeechRate = onUpdateSpeechRate,
+        onPreviewVoice = onPreviewVoice,
+        onSaveProfile = onSaveProfile,
+        onRenameProfile = onRenameProfile,
+        onDuplicateProfile = onDuplicateProfile,
+        onDeleteProfile = onDeleteProfile,
+        onActivateProfile = onActivateProfile,
+        onDeactivateCustomProfile = onDeactivateCustomProfile,
+        onSetDefaultProfile = onSetDefaultProfile,
+        onResetToDefault = onResetToDefault,
+    )
 }
 
 @Composable

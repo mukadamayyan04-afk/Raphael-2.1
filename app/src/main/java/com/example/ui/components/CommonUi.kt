@@ -90,7 +90,7 @@ enum class RaphaelRoute(
     HISTORY("history", "Chat History", Icons.Default.History),
     AGENTS("agents", "AI Agents", Icons.Default.SmartToy),
     API_HUB("api_hub", "Universal API Hub", Icons.Default.Public),
-    INTELLIGENCE("intelligence", "EI & Personality", Icons.Default.Psychology),
+    INTELLIGENCE("intelligence", "Personality & Mood Studio", Icons.Default.Psychology),
     CONTINUOUS_MODE("continuous", "Continuous Mode", Icons.Default.Sync),
     VOICE("voice", "Voice Assistant", Icons.Default.GraphicEq),
     TASKS("tasks", "Tasks", Icons.Default.CheckCircle),
@@ -116,6 +116,7 @@ fun RaphaelTopBar(
     onMenuClick: () -> Unit,
     onNewChatClick: () -> Unit,
     onSearchClick: () -> Unit,
+    mood: com.example.data.model.RaphaelMood = com.example.data.model.RaphaelMood.NEUTRAL,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -158,6 +159,7 @@ fun RaphaelTopBar(
                             highDetail = false,
                             showParticles = false,
                             size = 34.dp,
+                            mood = mood,
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                     }
