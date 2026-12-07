@@ -103,11 +103,12 @@ import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.viewmodel.OptimisticNotice
 import com.example.viewmodel.RaphaelViewModel
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import com.google.firebase.FirebaseApp
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -130,14 +131,15 @@ private fun RaphaelRootApp() {
     val credentialManager = remember(context) { CredentialManager.create(context) }
     val preferences = remember(appContext) { RaphaelPreferences(appContext) }
 
-    val currentUser by Firebase.auth.authStateFlow()
-        .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+    val firebaseAuth = remember(appContext) { getFirebaseAuthOrNull(appContext) }
+    val currentUser by (firebaseAuth?.authStateFlow() ?: flowOf(null))
+        .collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
     val rootSettings by preferences.settingsFlow
         .collectAsStateWithLifecycle(initialValue = RaphaelSettings())
     var authError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
-        if (currentUser == null && !rootSettings.isGuestSession) {
+        if (firebaseAuth != null && currentUser == null && !rootSettings.isGuestSession) {
             attemptAutoSignIn(
                 context = context,
                 credentialManager = credentialManager,
@@ -212,9 +214,6 @@ private fun RaphaelAuthenticatedShell(
         key = "${activeUid}_$isGuestSession",
         factory = viewModelFactory {
             initializer {
-                val db = FirebaseFirestore.getInstance(
-                    appContext.getString(R.string.firestore_database_id)
-                )
                 val aiEngine = AiEngine()
                 val apiHubEngine = ApiHubEngine()
                 val androidController = AndroidActionController(appContext)
@@ -223,7 +222,9 @@ private fun RaphaelAuthenticatedShell(
                     userDisplayName = userDisplayName,
                     userEmail = userEmail,
                     isGuestSession = isGuestSession,
-                    repository = RaphaelRepository(db),
+                    repository = RaphaelRepository {
+                        FirebaseFirestore.getInstance(appContext.getString(R.string.firestore_database_id))
+                    },
                     localGuestStore = LocalGuestStore(appContext),
                     preferences = RaphaelPreferences(appContext),
                     aiEngine = aiEngine,
