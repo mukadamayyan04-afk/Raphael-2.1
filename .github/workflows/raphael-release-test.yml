@@ -74,6 +74,7 @@ jobs:
           trap 'rm -f "$KEYSTORE_PATH"' EXIT
           keytool -genkeypair -noprompt \
             -keystore "$KEYSTORE_PATH" \
+            -storetype JKS \
             -storepass "$STORE_PASSWORD" \
             -alias upload \
             -keypass "$KEY_PASSWORD" \
