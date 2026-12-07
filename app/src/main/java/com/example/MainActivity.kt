@@ -65,6 +65,7 @@ import com.example.data.repository.RaphaelRepository
 import com.example.firebase.attemptAutoSignIn
 import com.example.firebase.authStateFlow
 import com.example.firebase.configureAppCheck
+import com.example.firebase.getFirebaseAuthOrNull
 import com.example.firebase.deleteCurrentFirebaseUser
 import com.example.firebase.onGoogleSignInClicked
 import com.example.firebase.signOut
