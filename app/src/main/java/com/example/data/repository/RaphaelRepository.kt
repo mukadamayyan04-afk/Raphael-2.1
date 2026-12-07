@@ -47,15 +47,18 @@ data class PluginCatalogDescriptor(
     val description: String,
 )
 
-class RaphaelRepository(private val db: FirebaseFirestore) {
+class RaphaelRepository(private val dbProvider: () -> FirebaseFirestore) {
 
-    constructor(context: Context) : this(
+    constructor(db: FirebaseFirestore) : this({ db })
+
+    constructor(context: Context) : this({
         FirebaseFirestore.getInstance(
             context.applicationContext.getString(R.string.firestore_database_id)
         )
-    )
+    })
 
-    private val auth = Firebase.auth
+    private val db: FirebaseFirestore get() = dbProvider()
+    private val auth get() = Firebase.auth
 
     private fun requireUserId(): String {
         return auth.currentUser?.uid
