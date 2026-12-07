@@ -39,6 +39,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
@@ -52,6 +53,16 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 private const val TAG = "Auth"
+
+/** Returns null when the APK was built without Firebase configuration. */
+fun getFirebaseAuthOrNull(context: Context): FirebaseAuth? = try {
+    val app = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
+        ?: FirebaseApp.initializeApp(context)
+    app?.let { FirebaseAuth.getInstance(it) }
+} catch (e: Exception) {
+    Log.w(TAG, "Firebase is unavailable; continuing with local Guest Mode", e)
+    null
+}
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -78,8 +89,17 @@ fun attemptAutoSignIn(
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope,
 ) {
-    if (Firebase.auth.currentUser != null) {
+    val firebaseAuth = getFirebaseAuthOrNull(context)
+    if (firebaseAuth == null) {
+        onUnauthenticated()
+        return
+    }
+    if (firebaseAuth.currentUser != null) {
         onAuthSuccess()
+        return
+    }
+    if (getFirebaseAuthOrNull(context) == null) {
+        onAuthError("Firebase is not configured in this build. Continue as Guest or install a Firebase-configured build.")
         return
     }
     val clientId = resolveWebClientId(context)
